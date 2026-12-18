@@ -8,18 +8,10 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import lockfile from 'proper-lockfile';
 import {
-  ALLOWED_SKILL_FILE_EXTENSIONS,
-  ALLOWED_SKILL_TEXT_EXTENSIONS,
-  buildSkillResourceUri,
-  DEFAULT_HOSTED_SKILLS_CATALOG_URL,
-  DEFAULT_HOSTED_SKILLS_ORIGIN,
-  DEFAULT_HOSTED_SKILLS_PREFIX,
-  detectSkillCoverImage,
-  isSafeSkillRelativePath,
-  isSkillCategory,
-  isSkillExecutionBoundary,
-  isSkillMediaType,
-  isSkillRasterImagePath,
+  ALLOWED_SKILL_FILE_EXTENSIONS, ALLOWED_SKILL_TEXT_FILENAMES,
+  buildSkillResourceUri, DEFAULT_HOSTED_SKILLS_CATALOG_URL, DEFAULT_HOSTED_SKILLS_ORIGIN,
+  DEFAULT_HOSTED_SKILLS_PREFIX, detectSkillCoverImage, isSafeSkillRelativePath,
+  isSkillCategory, isSkillExecutionBoundary, isSkillMediaType, isSkillRasterImagePath, isSkillTextFilePath,
   parseSkillFrontmatter,
   SHA256_HEX_PATTERN,
   SKILL_CATEGORY_CATALOG,
@@ -252,6 +244,7 @@ async function readJsonSafe<T>(filePath: string): Promise<T | null> {
 }
 
 function inferMediaType(relPath: string): string {
+  if (ALLOWED_SKILL_TEXT_FILENAMES.has(relPath)) return 'text/plain; charset=utf-8';
   const ext = path.extname(relPath).toLowerCase();
   switch (ext) {
     case '.md':
@@ -1085,8 +1078,7 @@ export class SkillStore {
 
   async getSkillDetail(idOrSlug: string, filePath = 'SKILL.md'): Promise<SkillDetail> {
     const { skill, bytes } = await this.readSkillFileBytes(idOrSlug, filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    const activeText = ALLOWED_SKILL_TEXT_EXTENSIONS.has(ext)
+    const activeText = isSkillTextFilePath(filePath)
       ? bytes.toString('utf8')
       : `[Binary asset: ${filePath} (${bytes.byteLength} bytes)]`;
 

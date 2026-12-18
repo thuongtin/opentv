@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "namespace": "opentv-skills",
-  "catalogVersion": "3a1c2e4d181e43fd",
-  "generatedAt": "2026-12-17T13:23:55.182Z",
+  "catalogVersion": "fc46e55bfec32948",
+  "generatedAt": "2026-12-18T09:58:14.667Z",
   "hostedBaseUrl": "https://releases.open-design.ai/open-tv/skills",
   "categories": [
     {
@@ -1573,6 +1573,175 @@
           "sha256": "390691a72294edd1f0f0e9f5a3909abd3d142635f3e2108fb10403aaff6ae753",
           "mediaType": "image/webp",
           "objectKey": "objects/390691a72294edd1f0f0e9f5a3909abd3d142635f3e2108fb10403aaff6ae753"
+        }
+      ],
+      "coverImage": "assets/cover.webp"
+    },
+    {
+      "id": "cinematic-video-master",
+      "resourceSlug": "cinematic-video-master",
+      "slashCommand": "/cinematic-video-master",
+      "version": "2.4.0",
+      "category": "film-directing",
+      "mediaType": "video",
+      "executionBoundary": "full-pipeline-confirm",
+      "triggersGenerationCost": true,
+      "estimatedCostHint": "$0.00 (Muse Pool) / standard video rate",
+      "titleZh": "电影级视频创作大师 (V2.4)",
+      "titleEn": "Cinematic Video Master (V2.4)",
+      "summaryZh": "面向 Muse Video 的六段式电影提示词、人像/风光/运镜/纪实四大专业引擎、多段拼接与抽帧核验工作流（MIT）。",
+      "summaryEn": "Six-part cinematic prompt workflow for Muse Video with Ultra-Realistic Portrait, Cinematic Landscape, Camera & Storyboard, and Life Documentary engines, multi-segment stitching, and frame verification (MIT).",
+      "applicableScenariosZh": [
+        "超写实人像表演、史诗风光航拍、电影运镜分镜与生活纪实风格视频创作",
+        "需要六段式结构化提示词、多段长视频拼接与生成后抽帧核验的完整流程"
+      ],
+      "applicableScenariosEn": [
+        "Ultra-realistic portrait, cinematic landscape, camera/storyboard, and life documentary video directing",
+        "End-to-end six-part prompt design, multi-segment stitching, and post-generation frame verification"
+      ],
+      "requiredInputsZh": [
+        "创作主题、人像/场景参考图（可选）以及目标时长与画幅",
+        "期望风格模块（人像 / 风光 / 运镜分镜 / 纪实）与确认执行许可"
+      ],
+      "requiredInputsEn": [
+        "Creative brief, optional portrait/scene reference images, target duration and aspect ratio",
+        "Preferred engine module (Portrait / Landscape / Camera & Storyboard / Documentary) and explicit generation confirmation"
+      ],
+      "expectedDeliverablesZh": [
+        "按专业模块生成的六段式电影提示词与分镜拆解（确认前零消耗）",
+        "确认后生成的单段或多段拼接视频及抽帧质检报告"
+      ],
+      "expectedDeliverablesEn": [
+        "Module-tailored six-part cinematic prompts and storyboard plan ($0 before confirmation)",
+        "Approved generated clips, stitched long-form video, and frame verification check"
+      ],
+      "starterPromptZh": "请启用 Cinematic Video Master V2.4，先根据我的需求匹配对应专业模块并输出六段式电影提示词方案（未经确认不执行生成）：",
+      "starterPromptEn": "Activate Cinematic Video Master V2.4, select the matching specialist engine, and draft the six-part cinematic prompt plan (confirm before generating):",
+      "mcpTools": [
+        "opentv_get_canvas",
+        "opentv_list_models",
+        "opentv_batch_build_workflow",
+        "opentv_run_workflow",
+        "opentv_inspect_media",
+        "opentv_stitch_video"
+      ],
+      "recommendedModels": [
+        "google/nano-banana-3/text-to-image",
+        "minimax/h3-developer/image-to-video",
+        "alibaba/happywan/image-to-video",
+        "sand-ai/magi-2/image-to-video"
+      ],
+      "aspectRatios": [
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "1:1"
+      ],
+      "tags": [
+        "Muse Video",
+        "电影级提示词",
+        "超写实人像",
+        "运镜分镜",
+        "MIT"
+      ],
+      "author": {
+        "name": "Mason Mosen (MIT, adapted by thuongtin)",
+        "official": false
+      },
+      "featured": true,
+      "entryFile": "SKILL.md",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 67050,
+          "sha256": "73ab717747ef2ec077f070a1b20545b462bd0f0a0f9d2df1735ad9dd90e89802",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/73ab717747ef2ec077f070a1b20545b462bd0f0a0f9d2df1735ad9dd90e89802"
+        },
+        {
+          "path": "assets/cover.webp",
+          "bytes": 59956,
+          "sha256": "2f6f3f7fd40027b0f507c43761c5e306e66cd513090453bef748c22620e8a520",
+          "mediaType": "image/webp",
+          "objectKey": "objects/2f6f3f7fd40027b0f507c43761c5e306e66cd513090453bef748c22620e8a520"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 196364,
+          "sha256": "1137bbb003c148915d06f998449076dc5b18f1070594fc296a9232bd7a911472",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/1137bbb003c148915d06f998449076dc5b18f1070594fc296a9232bd7a911472"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1068,
+          "sha256": "e60277012eac19a7b6d872f628fe11aedc34fa432392cc161337840cfe50aaca",
+          "mediaType": "text/plain; charset=utf-8",
+          "objectKey": "objects/e60277012eac19a7b6d872f628fe11aedc34fa432392cc161337840cfe50aaca"
+        },
+        {
+          "path": "README.md",
+          "bytes": 23520,
+          "sha256": "32d979ac39f4bcb0a306b309dac61e37ffcbaa9cb5a65c944adff9a47ba450ad",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/32d979ac39f4bcb0a306b309dac61e37ffcbaa9cb5a65c944adff9a47ba450ad"
+        },
+        {
+          "path": "references/cinematic-camera-storyboard.md",
+          "bytes": 98257,
+          "sha256": "23efdf1fb8cd53dd65cee3487edf3c858e95c04642867a211046171b414ebe38",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/23efdf1fb8cd53dd65cee3487edf3c858e95c04642867a211046171b414ebe38"
+        },
+        {
+          "path": "references/cinematic-landscape.md",
+          "bytes": 41126,
+          "sha256": "c4ea49ef353d4eabc7577a043e793f79a1a2abff77c06502733128e2d391a395",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/c4ea49ef353d4eabc7577a043e793f79a1a2abff77c06502733128e2d391a395"
+        },
+        {
+          "path": "references/consistency.md",
+          "bytes": 2794,
+          "sha256": "0fed8bdfe51c0842135274a69e84aff02ac6e3e0a3224116ebf74e4fd744c58f",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/0fed8bdfe51c0842135274a69e84aff02ac6e3e0a3224116ebf74e4fd744c58f"
+        },
+        {
+          "path": "references/life-documentary.md",
+          "bytes": 49818,
+          "sha256": "2a93f1f56136e049f7929a3af5339b1b2d178d2c8dab20ab58f246001d090446",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/2a93f1f56136e049f7929a3af5339b1b2d178d2c8dab20ab58f246001d090446"
+        },
+        {
+          "path": "references/model-notes.md",
+          "bytes": 3003,
+          "sha256": "49d45c1ce2a98c2b1f0f3695413265924aa32a9deb44252e4e6157d9dc88c606",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/49d45c1ce2a98c2b1f0f3695413265924aa32a9deb44252e4e6157d9dc88c606"
+        },
+        {
+          "path": "references/prompt-template.md",
+          "bytes": 21933,
+          "sha256": "9100ca74ea2b1df6e3a05a82ede21410839c0288ba1f7286b730ceccdfacfeee",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/9100ca74ea2b1df6e3a05a82ede21410839c0288ba1f7286b730ceccdfacfeee"
+        },
+        {
+          "path": "references/stitch-workflow.md",
+          "bytes": 2785,
+          "sha256": "4348f29f7057ed3387f005238d11342b5b6a12a4e731677c368d1b90b3f663be",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/4348f29f7057ed3387f005238d11342b5b6a12a4e731677c368d1b90b3f663be"
+        },
+        {
+          "path": "references/ultra-realistic-portrait.md",
+          "bytes": 83790,
+          "sha256": "8878159226a08744cd7fb78a51c231239c4e37153f7e26efbe100bf6b437032c",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/8878159226a08744cd7fb78a51c231239c4e37153f7e26efbe100bf6b437032c"
         }
       ],
       "coverImage": "assets/cover.webp"

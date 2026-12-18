@@ -5,6 +5,8 @@ import lockfile from 'proper-lockfile';
 import { appendTextPath } from '../providers/text-url.ts';
 import type { AgentTextTarget } from '../../shared/types.ts';
 import { DEFAULT_ATLASCLOUD_BASE_URL } from '../providers/atlascloud.ts';
+import { DEFAULT_MUSE_POOL_URL, detectLocalVideoEngine } from '../providers/local-video.ts';
+import { normalizeMusePoolTextBaseUrl } from '../providers/muse-pool.ts';
 import { linkRoot } from '../providers/link.ts';
 import type { ProviderService } from '../providers/store.ts';
 
@@ -93,10 +95,13 @@ export async function currentTextTarget(providers: ProviderService, providerId: 
       providerId, baseUrl, apiKey: profile.runtimeKey, workspaceId: profile.workspaceId,
     }, identity.owner);
   }
-  if (provider.kind !== 'openai-compatible' && provider.kind !== 'atlascloud') return null;
+  const isMusePool = provider.kind === 'local-video' && detectLocalVideoEngine(provider) === 'muse-pool';
+  if (provider.kind !== 'openai-compatible' && provider.kind !== 'atlascloud' && !isMusePool) return null;
   const apiKey = await providers.getAgentProviderApiKey(provider);
   const baseUrl = provider.kind === 'atlascloud'
     ? appendTextPath(new URL(provider.baseUrl || DEFAULT_ATLASCLOUD_BASE_URL), 'v1').href
-    : provider.baseUrl;
+    : isMusePool
+      ? normalizeMusePoolTextBaseUrl(provider.baseUrl || DEFAULT_MUSE_POOL_URL)
+      : provider.baseUrl;
   return apiKey === undefined || !baseUrl ? null : describeTextTarget(providers.configPath, { providerId, baseUrl, apiKey });
 }

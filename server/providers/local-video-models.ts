@@ -1,10 +1,173 @@
 import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
-import type { LocalVideoEngine } from './local-video.ts';
+import { MUSE_POOL_ASPECT_RATIOS, type MusePoolVideoMode } from './muse-pool.ts';
+
+export type LocalVideoEngine = 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn' | 'muse-pool';
+
+export interface LocalMediaOutput {
+  buffer: Buffer;
+  mimeType: string;
+  sourceUrl?: string;
+}
+
+export interface LocalVideoGenerationOptions {
+  providerId?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  notes?: string;
+  model: string;
+  prompt: string;
+  image?: string | Buffer;
+  lastImage?: string | Buffer;
+  referenceImages?: Array<string | Buffer>;
+  referenceVideos?: Array<string | Buffer>;
+  mode?: string;
+  videoMode?: MusePoolVideoMode;
+  duration?: number;
+  resolution?: string;
+  aspectRatio?: string;
+  seed?: number;
+  signal?: AbortSignal;
+  pollIntervalMs?: number;
+  timeoutMs?: number;
+  onProgress?: (status: string) => void | Promise<void>;
+}
+
+export interface LocalImageGenerationOptions {
+  providerId?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  notes?: string;
+  model: string;
+  prompt: string;
+  negativePrompt?: string;
+  aspectRatio?: string;
+  resolution?: string;
+  referenceImages?: Array<string | Buffer>;
+  seed?: number;
+  signal?: AbortSignal;
+  onProgress?: (status: string) => void | Promise<void>;
+}
+
+export interface LocalGenerationResult {
+  outputs: LocalMediaOutput[];
+  predictionId?: string;
+}
+
+function buildMusePoolModels(provider: ProviderConfig): ModelDescriptor[] {
+  const providerId = provider.id || 'muse-pool';
+  const curated: ModelDescriptor[] = [
+    {
+      id: 'muse-pool/muse-video-2.0',
+      name: 'Muse Video 2.0 (Muse Pool)',
+      displayName: 'Muse Video 2.0 · Muse Pool ($0)',
+      providerId,
+      providerKind: 'local-video',
+      modality: 'video',
+      categories: [
+        'TEXT-TO-VIDEO',
+        'IMAGE-TO-VIDEO',
+        'FIRST-LAST-FRAME',
+        'REFERENCE-TO-VIDEO',
+        'VIDEO-EXTEND',
+        'AUDIO-VIDEO',
+        'LOCAL',
+      ],
+      description:
+        'Muse Video 2.0 via local Muse Pool gateway (4-30s, audio, first/last frame, multi-reference, video extend). $0 cloud cost.',
+      costTier: 'budget-10x',
+      priceUsd: 0,
+      priceUnit: 'second',
+      priceLabel: 'Muse Pool · $0',
+      supportedModes: [
+        'text-to-video',
+        'image-to-video',
+        'first-last-frame',
+        'reference-to-video',
+        'video-extend',
+      ],
+      defaultParams: { duration: 5, resolution: '720p', aspectRatio: '16:9' },
+      capabilities: {
+        durations: [4, 5, 6, 8, 10, 12, 15, 20, 25, 30],
+        defaultDuration: 5,
+        aspectRatios: [...MUSE_POOL_ASPECT_RATIOS],
+        defaultAspectRatio: '16:9',
+        resolutions: ['480p', '720p', '1080p'],
+        defaultResolution: '720p',
+        supportsOmniReferenceExtend: true,
+      },
+      aliases: ['muse-video-2.0', 'muse-pool/video'],
+      supportsAudioOutput: true,
+      supportsFirstLastFrame: true,
+      supportsReferenceImages: true,
+      featured: true,
+    },
+    {
+      id: 'muse-pool/muse-image-2.0',
+      name: 'Muse Image 2.0 (Muse Pool)',
+      displayName: 'Muse Image 2.0 · Muse Pool ($0)',
+      providerId,
+      providerKind: 'local-video',
+      modality: 'image',
+      categories: ['TEXT-TO-IMAGE', 'IMAGE-TO-IMAGE', 'LOCAL'],
+      description:
+        'Muse Image 2.0 still generation and multi-reference image editing via local Muse Pool gateway. $0 cloud cost.',
+      costTier: 'budget-10x',
+      priceUsd: 0,
+      priceUnit: 'image',
+      priceLabel: 'Muse Pool · $0',
+      supportedModes: ['text-to-image', 'image-to-image', 'multi_ref_i2i'],
+      capabilities: {
+        aspectRatios: [...MUSE_POOL_ASPECT_RATIOS],
+        defaultAspectRatio: '16:9',
+        resolutions: ['1K', '2K'],
+        defaultResolution: '1K',
+      },
+      aliases: ['muse-image-2.0', 'muse-pool/image'],
+      supportsReferenceImages: true,
+      featured: true,
+    },
+    {
+      id: 'muse-pool/muse-spark',
+      name: 'Muse Spark (Muse Pool)',
+      displayName: 'Muse Spark · Muse Pool ($0)',
+      providerId,
+      providerKind: 'local-video',
+      modality: 'text',
+      categories: ['LLM', 'LOCAL'],
+      description:
+        'Muse Spark text and storyboarding model via local Muse Pool gateway. $0 cloud cost.',
+      costTier: 'budget-10x',
+      priceUsd: 0,
+      priceUnit: '1m-tokens',
+      priceLabel: 'Muse Pool · $0',
+      aliases: ['muse-spark', 'muse-pool/text'],
+      featured: true,
+    },
+  ];
+
+  const seen = new Set(curated.map((m) => m.id));
+  for (const custom of provider.customModels ?? []) {
+    if (!custom?.id || seen.has(custom.id)) continue;
+    seen.add(custom.id);
+    curated.push({
+      ...custom,
+      providerId,
+      providerKind: 'local-video',
+      priceUsd: custom.priceUsd ?? 0,
+      priceLabel: custom.priceLabel ?? 'Muse Pool · $0',
+      costTier: custom.costTier ?? 'budget-10x',
+    });
+  }
+  return curated;
+}
 
 export function buildLocalVideoModels(
   provider: ProviderConfig,
   engine: LocalVideoEngine,
 ): ModelDescriptor[] {
+  if (engine === 'muse-pool') {
+    return buildMusePoolModels(provider);
+  }
   const providerId = provider.id || 'local-minimax-h3';
   const isNcnn = engine === 'h3-ncnn';
   const isTela = engine === 'tela';

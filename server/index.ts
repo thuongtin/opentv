@@ -156,7 +156,7 @@ import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
 import { SkillStore, SkillStoreError, type SkillStoreOptions } from './skills/store.ts';
 import {
-  ALLOWED_SKILL_TEXT_EXTENSIONS,
+  isSkillTextFilePath,
   isSkillCategory,
   isSkillExecutionBoundary,
   isSkillMediaType,
@@ -3303,8 +3303,7 @@ export async function createServer(
     const id = c.req.param('id');
     const relPath = c.req.query('path') || 'SKILL.md';
     const { file, bytes } = await skillStore.readSkillFileBytes(id, relPath);
-    const ext = path.extname(file.path).toLowerCase();
-    const isBinary = !ALLOWED_SKILL_TEXT_EXTENSIONS.has(ext);
+    const isBinary = !isSkillTextFilePath(file.path);
     return c.json({
       file,
       isBinary,

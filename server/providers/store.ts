@@ -96,6 +96,7 @@ import {
   generateArkVideo,
   generateCompatibleImage,
   generateCompatibleSpeech,
+  generateCompatibleText,
   generateByokText,
   listCompatibleModels,
   testCompatibleConnection,
@@ -109,14 +110,8 @@ import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from '
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
-import {
-  DEFAULT_LOCAL_H3_URL,
-  detectLocalVideoEngine,
-  generateLocalImage,
-  generateLocalVideo,
-  listLocalVideoModels,
-  testLocalVideoConnection,
-} from './local-video.ts';
+import { DEFAULT_MUSE_POOL_URL, extractMusePoolVideoRequestExtras, musePoolLoopbackRequest, normalizeMusePoolTextBaseUrl } from './muse-pool.ts';
+import { detectLocalVideoEngine, generateLocalImage, generateLocalVideo, listLocalVideoModels, testLocalVideoConnection } from './local-video.ts';
 import {
   clearOpenDesignCaches, withWorkflowAccount, hasWorkflowAccount,
   generateOpenDesignAudio, generateOpenDesignImage, generateOpenDesignText, generateOpenDesignVideo,
@@ -336,7 +331,7 @@ export function providerNeedsApiKey(provider: ProviderConfig): boolean {
 
 export function isByokProviderReady(provider: ProviderConfig): boolean {
   if (!provider.enabled || provider.kind === 'opendesign-account') return false;
-  if (provider.kind === 'local-video') return Boolean(provider.baseUrl?.trim());
+  if (provider.kind === 'local-video') return Boolean(provider.baseUrl?.trim()) || detectLocalVideoEngine(provider) === 'muse-pool';
   if (provider.kind === 'openai-compatible') {
     return Boolean(provider.baseUrl?.trim()) && !providerNeedsApiKey(provider);
   }
@@ -746,10 +741,10 @@ const MODEL_CATALOG_CACHE_TTL_MS = 30_000;
 // Known incompatibilities are preflight failures. Marking a request as dispatched
 // before these checks would leave the node waiting for a job that never existed.
 function checkProviderSupport(provider: ProviderConfig, modality: ModelModality, modelId = '') {
+  const localEngine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
   const unsupported = provider.kind === 'local-video'
-    ? modality === 'audio' || modality === 'text' || (modality === 'image' && detectLocalVideoEngine(provider) === 'h3c')
-    : provider.kind === 'openai-compatible' && modality === 'video'
-      && !isArkVideoModel(provider.id, provider.baseUrl ?? '', modelId);
+    ? modality === 'audio' || (modality === 'text' && localEngine !== 'muse-pool') || (modality === 'image' && localEngine === 'h3c')
+    : provider.kind === 'openai-compatible' && modality === 'video' && !isArkVideoModel(provider.id, provider.baseUrl ?? '', modelId);
   if (unsupported) {
     throw new MissingProviderCredentialsError(`Provider "${provider.id}" does not support ${modality} generation.`);
   }
@@ -877,14 +872,15 @@ export class ProviderService {
 
   // Server only. Re-check the full endpoint identity in case settings changed during discovery.
   async getAgentProviderApiKey(expected: Pick<ProviderConfig, 'id' | 'kind' | 'baseUrl'>): Promise<string | undefined> {
-    if (expected.kind !== 'atlascloud' && expected.kind !== 'openai-compatible') return undefined;
+    if (expected.kind !== 'atlascloud' && expected.kind !== 'openai-compatible' && expected.kind !== 'local-video') return undefined;
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, expected.id);
     const provider = providers.find((p) => p.enabled && p.id === expected.id &&
       p.kind === expected.kind && p.baseUrl === expected.baseUrl);
+    if (provider?.kind === 'local-video' && detectLocalVideoEngine(provider) !== 'muse-pool') return undefined;
     // Empty string is an enabled keyless endpoint. A missing match means settings changed.
     if (!provider || providerNeedsApiKey(provider)) return undefined;
-    return provider.apiKey?.trim() || (provider.kind === 'openai-compatible' ? '' : undefined);
+    return provider.apiKey?.trim() || (provider.kind === 'openai-compatible' || provider.kind === 'local-video' ? '' : undefined);
   }
 
   async listProviderDiagnostics() {
@@ -1588,7 +1584,7 @@ export class ProviderService {
           return models.map(model => ({ ...model, providerId: p.id }));
         }
         if (p.kind === 'local-video') {
-          if (opts.modality === 'text' || opts.modality === 'audio') return [];
+          if (opts.modality === 'audio' || (opts.modality === 'text' && detectLocalVideoEngine(p) !== 'muse-pool')) return [];
           return listLocalVideoModels(p);
         }
         return [];
@@ -2102,7 +2098,7 @@ export class ProviderService {
             return fallbackModality !== 'text';
           }
           if (customProvider.kind === 'local-video') {
-            return fallbackModality === 'video' || fallbackModality === 'image';
+            return fallbackModality === 'video' || fallbackModality === 'image' || (fallbackModality === 'text' && detectLocalVideoEngine(customProvider) === 'muse-pool');
           }
           if (customProvider.kind === 'openai-compatible') {
             const baseUrl = customProvider.baseUrl?.trim() ?? '';
@@ -2738,7 +2734,9 @@ export class ProviderService {
     if (req.authorizeText && provider.kind !== 'opendesign-account') {
       const baseUrl = provider.kind === 'atlascloud'
         ? appendTextPath(new URL(provider.baseUrl || DEFAULT_ATLASCLOUD_BASE_URL), 'v1').href
-        : provider.baseUrl;
+        : provider.kind === 'local-video' && detectLocalVideoEngine(provider) === 'muse-pool'
+          ? normalizeMusePoolTextBaseUrl(provider.baseUrl || DEFAULT_MUSE_POOL_URL)
+          : provider.baseUrl;
       if (!baseUrl) throw new MissingProviderCredentialsError('Missing text endpoint.');
       await req.authorizeText({ providerId: provider.id, baseUrl, apiKey: provider.apiKey?.trim() ?? '' });
     }
@@ -2769,30 +2767,19 @@ export class ProviderService {
       };
     }
 
-    if (provider.kind === 'openai-compatible') {
-      if (!provider.baseUrl) throw new Error(`Provider "${provider.id}" is missing baseUrl.`);
-      const res = await generateByokText({
-        redirect: req.authorizeText ? 'error' : undefined,
-        baseUrl: provider.baseUrl,
-        apiKey: provider.apiKey,
-        conversationKey: req.conversationKey,
-        model: model.id,
-        messages: req.messages,
-        tools: req.tools,
-        temperature: req.temperature,
-        maxTokens: req.maxTokens,
-        stream: req.stream,
-        responseFormat: req.responseFormat,
-        onDelta: req.onDelta,
-        onReasoningDelta: req.onReasoningDelta,
-        signal: req.signal,
-      });
-      return {
-        ...res,
-        modelId: model.id,
-        providerId: provider.id,
-        estimatedCostUsd: 0,
+    if (provider.kind === 'openai-compatible' || (provider.kind === 'local-video' && detectLocalVideoEngine(provider) === 'muse-pool')) {
+      const isMusePool = provider.kind === 'local-video';
+      const textBaseUrl = isMusePool
+        ? normalizeMusePoolTextBaseUrl(provider.baseUrl || DEFAULT_MUSE_POOL_URL)
+        : provider.baseUrl;
+      if (!textBaseUrl) throw new Error(`Provider "${provider.id}" is missing baseUrl.`);
+      const textOpts = {
+        redirect: isMusePool || req.authorizeText ? 'error' as const : undefined, baseUrl: textBaseUrl, apiKey: provider.apiKey, conversationKey: req.conversationKey,
+        model: model.id, messages: req.messages, tools: req.tools, temperature: req.temperature, maxTokens: req.maxTokens,
+        stream: req.stream, responseFormat: req.responseFormat, onDelta: req.onDelta, onReasoningDelta: req.onReasoningDelta, signal: req.signal,
       };
+      const res = isMusePool ? await generateCompatibleText(textOpts, musePoolLoopbackRequest) : await generateByokText(textOpts);
+      return { ...res, modelId: model.id, providerId: provider.id, estimatedCostUsd: 0 };
     }
 
     if (provider.kind === 'opendesign-account') {
@@ -2966,24 +2953,13 @@ export class ProviderService {
 
     if (provider.kind === 'local-video') {
       const res = await generateLocalImage({
-        baseUrl: provider.baseUrl || DEFAULT_LOCAL_H3_URL,
-        apiKey: provider.apiKey,
-        notes: provider.notes,
-        model: model.id,
-        prompt: req.prompt,
-        aspectRatio: req.aspectRatio,
+        providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, notes: provider.notes,
+        model: model.id, prompt: req.prompt, negativePrompt: req.negativePrompt, aspectRatio: req.aspectRatio,
         resolution: req.resolution, referenceImages: req.referenceImages,
-        signal: req.signal,
-        onProgress: req.onProgress,
+        seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined, signal: req.signal, onProgress: req.onProgress,
       });
       const outputs = await saveOutputIfRequested(res.outputs, req.saveToPath);
-      return {
-        modelId: model.id,
-        providerId: provider.id,
-        predictionId: res.predictionId,
-        estimatedCostUsd: 0,
-        outputs,
-      };
+      return { modelId: model.id, providerId: provider.id, predictionId: res.predictionId, estimatedCostUsd: 0, outputs };
     }
 
     throw new Error(`Provider "${provider.id}" does not support image generation.`);
@@ -3182,29 +3158,13 @@ export class ProviderService {
 
     if (provider.kind === 'local-video') {
       const res = await generateLocalVideo({
-        baseUrl: provider.baseUrl || DEFAULT_LOCAL_H3_URL,
-        apiKey: provider.apiKey,
-        notes: provider.notes,
-        model: model.id,
-        prompt: req.prompt,
-        image,
-        lastImage: req.lastImage,
-        referenceImages: req.referenceImages,
-        duration: req.duration,
-        resolution: req.resolution,
-        aspectRatio: req.aspectRatio,
-        seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined,
-        signal: req.signal,
-        onProgress: req.onProgress,
+        providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, notes: provider.notes,
+        model: model.id, mode: req.mode, prompt: req.prompt, image, lastImage: req.lastImage, referenceImages: req.referenceImages,
+        ...extractMusePoolVideoRequestExtras(req), duration: req.duration, resolution: req.resolution, aspectRatio: req.aspectRatio,
+        seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined, signal: req.signal, onProgress: req.onProgress,
       });
       const outputs = await saveOutputIfRequested(res.outputs, req.saveToPath);
-      return {
-        modelId: model.id,
-        providerId: provider.id,
-        predictionId: res.predictionId,
-        estimatedCostUsd: 0,
-        outputs,
-      };
+      return { modelId: model.id, providerId: provider.id, predictionId: res.predictionId, estimatedCostUsd: 0, outputs };
     }
 
     throw new Error(`Provider "${provider.id}" does not support video generation.`);

@@ -192,6 +192,8 @@ export const ALLOWED_SKILL_TEXT_EXTENSIONS = new Set([
   '.yml',
 ]);
 
+export const ALLOWED_SKILL_TEXT_FILENAMES = new Set(['LICENSE']);
+
 export const ALLOWED_SKILL_RASTER_IMAGE_EXTENSIONS = new Set([
   '.webp',
   '.png',
@@ -217,6 +219,7 @@ export const SKILL_COVER_CANDIDATE_PATHS = [
 ] as const;
 
 export function isSkillTextFilePath(relPath: string): boolean {
+  if (ALLOWED_SKILL_TEXT_FILENAMES.has(relPath)) return true;
   const lower = relPath.toLowerCase();
   const dotIdx = lower.lastIndexOf('.');
   if (dotIdx <= 0) return false;
@@ -268,6 +271,7 @@ export function isSafeSkillRelativePath(relPath: string): boolean {
     if (seg.startsWith('.')) return false;
     if (!/^[A-Za-z0-9._-]+$/.test(seg)) return false;
   }
+  if (ALLOWED_SKILL_TEXT_FILENAMES.has(relPath)) return true;
   const lower = relPath.toLowerCase();
   const dotIdx = lower.lastIndexOf('.');
   if (dotIdx <= 0) return false;

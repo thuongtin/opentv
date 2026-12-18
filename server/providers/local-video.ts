@@ -24,9 +24,12 @@ import {
   testTelaConnection,
   validateHttpEndpointUrl,
 } from './h3-tela.ts';
-import { buildLocalVideoModels } from './local-video-models.ts';
+import { DEFAULT_MUSE_POOL_URL, generateViaMusePoolImage, generateViaMusePoolVideo, testMusePoolConnection } from './muse-pool.ts';
+import { buildLocalVideoModels, type LocalGenerationResult, type LocalImageGenerationOptions, type LocalMediaOutput, type LocalVideoEngine, type LocalVideoGenerationOptions } from './local-video-models.ts';
 export { buildH3NcnnArgs, computeH3NcnnDimensions, hasH3NcnnWeights, resolveH3NcnnConfig };
 export { DEFAULT_TELA_URL, isTelaEndpointUrl, pickTelaCheckpointId, validateHttpEndpointUrl };
+export { DEFAULT_MUSE_POOL_URL };
+export type { LocalGenerationResult, LocalImageGenerationOptions, LocalMediaOutput, LocalVideoEngine, LocalVideoGenerationOptions };
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -35,50 +38,6 @@ import { buildProviderConnectionFailure, extractSafeEndpointTarget } from '../..
 
 
 export const DEFAULT_LOCAL_H3_URL = 'http://127.0.0.1:8188';
-export type LocalVideoEngine = 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn';
-
-export interface LocalMediaOutput {
-  buffer: Buffer;
-  mimeType: string;
-  sourceUrl?: string;
-}
-
-export interface LocalVideoGenerationOptions {
-  baseUrl?: string;
-  apiKey?: string;
-  notes?: string;
-  model: string;
-  prompt: string;
-  image?: string | Buffer;
-  lastImage?: string | Buffer;
-  referenceImages?: Array<string | Buffer>;
-  duration?: number;
-  resolution?: string;
-  aspectRatio?: string;
-  seed?: number;
-  signal?: AbortSignal;
-  onProgress?: (status: string) => void | Promise<void>;
-}
-
-export interface LocalImageGenerationOptions {
-  baseUrl?: string;
-  apiKey?: string;
-  notes?: string;
-  model: string;
-  prompt: string;
-  negativePrompt?: string;
-  aspectRatio?: string;
-  resolution?: string;
-  referenceImages?: Array<string | Buffer>;
-  seed?: number;
-  signal?: AbortSignal;
-  onProgress?: (status: string) => void | Promise<void>;
-}
-
-export interface LocalGenerationResult {
-  outputs: LocalMediaOutput[];
-  predictionId?: string;
-}
 
 const DOCTOR_CACHE_TTL_MS = 15_000;
 let doctorCache: { repoRoot: string; fetchedAt: number; report: LocalH3DoctorReport } | null = null;
@@ -125,7 +84,7 @@ function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortS
 }
 
 export function detectLocalVideoEngine(
-  provider: Pick<ProviderConfig, 'baseUrl' | 'notes'>,
+  provider: Pick<ProviderConfig, 'baseUrl' | 'notes'> & Partial<Pick<ProviderConfig, 'id'>>,
 ): LocalVideoEngine {
   const notesMap = parseNotesMap(provider.notes);
   const explicit = notesMap.engine?.toLowerCase();
@@ -135,9 +94,20 @@ export function detectLocalVideoEngine(
     explicit === 'sglang' ||
     explicit === 'tela' ||
     explicit === 'h3c' ||
-    explicit === 'h3-ncnn'
+    explicit === 'h3-ncnn' ||
+    explicit === 'muse-pool'
   ) {
     return explicit;
+  }
+
+  const normalizedId = provider.id?.trim().toLowerCase();
+  const lowerNotes = (provider.notes || '').toLowerCase();
+  if (
+    normalizedId === 'muse-pool' ||
+    notesMap.provider?.toLowerCase() === 'muse-pool' ||
+    lowerNotes.includes('muse-pool')
+  ) {
+    return 'muse-pool';
   }
 
   const rawUrl = (provider.baseUrl || '').trim();
@@ -154,7 +124,6 @@ export function detectLocalVideoEngine(
     return 'sglang';
   }
 
-  const lowerNotes = (provider.notes || '').toLowerCase();
   if (lowerNotes.includes('h3-ncnn') || lowerNotes.includes('h3ncnnbin=')) return 'h3-ncnn';
   if (lowerNotes.includes('h3.c') || lowerNotes.includes('h3cbin=')) return 'h3c';
   if (lowerNotes.includes('tela')) return 'tela';
@@ -255,6 +224,7 @@ export async function testLocalVideoConnection(
 
     if (engine === 'h3-ncnn') return testH3NcnnConnection(provider, modelCount, startedAt);
     if (engine === 'tela') return testTelaConnection(provider, modelCount, startedAt);
+    if (engine === 'muse-pool') return testMusePoolConnection(provider, modelCount, startedAt);
 
     const baseUrl = cleanHttpBaseUrl(provider.baseUrl);
     const safeTarget = extractSafeEndpointTarget(baseUrl);
@@ -1033,7 +1003,7 @@ async function generateViaH3cCli(opts: LocalVideoGenerationOptions): Promise<Loc
 export async function generateLocalVideo(
   opts: LocalVideoGenerationOptions,
 ): Promise<LocalGenerationResult> {
-  const engine = detectLocalVideoEngine({ baseUrl: opts.baseUrl, notes: opts.notes });
+  const engine = detectLocalVideoEngine({ id: opts.providerId, baseUrl: opts.baseUrl, notes: opts.notes });
 
   if (engine === 'h3c') {
     const release = await reserveH3('use');
@@ -1043,6 +1013,7 @@ export async function generateLocalVideo(
     const release = await reserveH3('use');
     return generateViaH3NcnnCli({ ...opts, resolveMedia: resolveInputMedia }).finally(release);
   }
+  if (engine === 'muse-pool') return generateViaMusePoolVideo({ ...opts, resolveMedia: resolveInputMedia });
   if (engine === 'sglang') {
     return generateViaSglangVideo(opts);
   }
@@ -1110,8 +1081,10 @@ export async function generateLocalVideo(
 export async function generateLocalImage(
   opts: LocalImageGenerationOptions,
 ): Promise<LocalGenerationResult> {
-  const engine = detectLocalVideoEngine({ baseUrl: opts.baseUrl, notes: opts.notes });
+  const engine = detectLocalVideoEngine({ id: opts.providerId, baseUrl: opts.baseUrl, notes: opts.notes });
   const { width, height } = computeDimensions(opts.aspectRatio, opts.resolution);
+
+  if (engine === 'muse-pool') return generateViaMusePoolImage({ ...opts, resolveMedia: resolveInputMedia });
 
   if (engine === 'tela') {
     return generateViaTelaImage({
