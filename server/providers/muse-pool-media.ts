@@ -75,6 +75,8 @@ export interface MusePoolImageGenerationOptions {
   referenceImages?: Array<string | Buffer>;
   seed?: number;
   signal?: AbortSignal;
+  /** Overrides MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS for the synchronous generation request. */
+  timeoutMs?: number;
   onProgress?: (status: string) => void | Promise<void>;
   resolveMedia: (
     input: string | Buffer,

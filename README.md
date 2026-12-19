@@ -158,6 +158,8 @@ setup only. For offline CI builds, populate the cache before going offline
 with `node --experimental-strip-types -e "import('./server/remake/resolver.ts').then(m => m.resolver.ensure())"`.
 Set `NODE_USE_ENV_PROXY=1` on supported Node versions for proxy downloads.
 
+To generate through a local Muse Accounts Pool Gateway (`muse-pool` provider), see [docs/MUSE-POOL-LOCAL.md](docs/MUSE-POOL-LOCAL.md).
+
 <a id="agent-wall"></a>
 
 **Works with 22 Local Agents (BYOA)** · [Choose your agent](#choose-agent)

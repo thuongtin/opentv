@@ -55,6 +55,11 @@ export {
   type MusePoolVideoMode,
 };
 
+// Muse Accounts answers POST /v1/images/generations synchronously and gives the
+// image generation up to 240 s, plus any time spent waiting for a free account.
+// A shorter client timeout aborts jobs the gateway is still running.
+export const MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS = 6 * 60_000;
+
 export async function musePoolLoopbackRequest(
   input: string | URL,
   init: RequestInit = {},
@@ -389,7 +394,7 @@ export async function generateViaMusePoolImage(
       `${v1Url}/images/generations`,
       { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }), body: JSON.stringify(payload) },
       opts.signal,
-      120_000,
+      opts.timeoutMs ?? MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS,
     );
   } catch (err) {
     if (opts.signal?.aborted) throw new Error('Muse Pool image generation cancelled');

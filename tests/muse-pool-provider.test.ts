@@ -17,7 +17,12 @@ import {
   listLocalVideoModels,
   testLocalVideoConnection,
 } from '../server/providers/local-video.ts';
-import { MUSE_POOL_ASPECT_RATIOS, MusePoolEndpointError } from '../server/providers/muse-pool.ts';
+import {
+  MUSE_POOL_ASPECT_RATIOS,
+  MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS,
+  MusePoolEndpointError,
+  generateViaMusePoolImage,
+} from '../server/providers/muse-pool.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import { DEFAULT_SKILLS_DIR, validateRepositorySkillCatalog } from '../scripts/skills-catalog.ts';
 
@@ -277,6 +282,43 @@ describe('Muse Pool Local Provider & Cinematic Video Master Skill Suite', () => 
     assert.deepEqual(urlRes.outputs[0].buffer, SYNTHETIC_PNG);
     assert.equal(captured[1].aspect_ratio, '21:9');
     assert.equal(captured[1].reference_images, undefined);
+  });
+
+  it('waits longer than the gateway image budget and honors an explicit image timeout', async () => {
+    // Muse Accounts gives image generation 240 s before its own timeout.
+    assert.ok(MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS > 240_000);
+
+    const { port } = await startMockServer(async (req, res) => {
+      await readRequestBody(req);
+      setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ data: [{ b64_json: SYNTHETIC_PNG.toString('base64') }] }));
+      }, 400);
+    });
+    const resolveMedia = async () => {
+      throw new Error('no media expected');
+    };
+
+    await assert.rejects(
+      generateViaMusePoolImage({
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        apiKey: 'mp-timeout-token',
+        model: 'muse-pool/muse-image-2.0',
+        prompt: 'Slow gateway image',
+        timeoutMs: 50,
+        resolveMedia,
+      }),
+      /Muse Pool \/v1\/images\/generations failed/,
+    );
+
+    const ok = await generateViaMusePoolImage({
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      apiKey: 'mp-timeout-token',
+      model: 'muse-pool/muse-image-2.0',
+      prompt: 'Slow gateway image',
+      resolveMedia,
+    });
+    assert.deepEqual(ok.outputs[0].buffer, SYNTHETIC_PNG);
   });
 
   it('probes /v1/pool/status with /v1/models fallback and rejects unauthorized requests', async () => {
