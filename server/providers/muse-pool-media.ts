@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { sanitizeProviderErrorMessage } from '../../shared/provider-errors.ts';
@@ -53,6 +54,8 @@ export interface MusePoolVideoGenerationOptions {
   resolution?: string;
   aspectRatio?: string;
   seed?: number;
+  /** Trace id sent as X-Request-Id; invalid or missing values are replaced by a generated one. */
+  requestId?: string;
   signal?: AbortSignal;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -74,6 +77,8 @@ export interface MusePoolImageGenerationOptions {
   resolution?: string;
   referenceImages?: Array<string | Buffer>;
   seed?: number;
+  /** Trace id sent as X-Request-Id; invalid or missing values are replaced by a generated one. */
+  requestId?: string;
   signal?: AbortSignal;
   /** Overrides MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS for the synchronous generation request. */
   timeoutMs?: number;
@@ -128,10 +133,26 @@ export function createRequestSignal(userSignal: AbortSignal | undefined, timeout
   };
 }
 
-export function buildMusePoolHeaders(apiKey?: string, extra: Record<string, string> = {}): Record<string, string> {
+// Same charset the Muse Pool gateway accepts for X-Request-Id; anything else is
+// replaced there by a generated id, which would break the join with OpenTV logs.
+export const MUSE_POOL_REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+// One id per OpenTV generation: create, poll, download and cancel calls share it,
+// so the gateway log and the Job Journal record can be joined with the OpenTV error.
+export function resolveMusePoolRequestId(requested?: unknown): string {
+  const trimmed = typeof requested === 'string' ? requested.trim() : '';
+  return MUSE_POOL_REQUEST_ID_RE.test(trimmed) ? trimmed : `opentv_${randomUUID().replace(/-/g, '')}`;
+}
+
+export function buildMusePoolHeaders(
+  apiKey?: string,
+  extra: Record<string, string> = {},
+  requestId?: string,
+): Record<string, string> {
   const headers: Record<string, string> = { 'User-Agent': 'OpenTV/1.0', ...extra };
   const token = apiKey?.trim();
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (requestId && MUSE_POOL_REQUEST_ID_RE.test(requestId)) headers['X-Request-Id'] = requestId;
   return headers;
 }
 
@@ -154,9 +175,12 @@ export function formatMusePoolHttpError(
   status: number,
   rawBody: string,
   apiKey?: string,
+  requestId?: string,
 ): Error {
   const detail = sanitizeMusePoolErrorDetail(rawBody, apiKey);
-  return new Error(detail ? `${context} (HTTP ${status}): ${detail}` : `${context} (HTTP ${status})`);
+  // The id goes before the detail because the detail is truncated to 240 characters.
+  const label = requestId ? `${context} (HTTP ${status}, request ${requestId})` : `${context} (HTTP ${status})`;
+  return new Error(detail ? `${label}: ${detail}` : label);
 }
 
 export function parseJsonObject<T>(text: string, errorMessage: string): T {

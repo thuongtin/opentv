@@ -11,12 +11,14 @@ import {
   formatMusePoolHttpError,
   inferImageMimeFromBytes,
   MUSE_POOL_ASPECT_RATIOS,
+  MUSE_POOL_REQUEST_ID_RE,
   MusePoolEndpointError,
   normalizeMusePoolEndpoints,
   normalizeMusePoolLoopbackUrl,
   normalizeMusePoolTextBaseUrl,
   parseJsonObject,
   resolveMusePoolAspectAndSize,
+  resolveMusePoolRequestId,
   resolveMusePoolVideoMode,
   resolveSameOriginMusePoolUrl,
   resolveVideoReference,
@@ -42,7 +44,9 @@ export {
   normalizeMusePoolEndpoints,
   normalizeMusePoolLoopbackUrl,
   normalizeMusePoolTextBaseUrl,
+  MUSE_POOL_REQUEST_ID_RE,
   resolveMusePoolAspectAndSize,
+  resolveMusePoolRequestId,
   resolveMusePoolVideoMode,
   resolveSameOriginMusePoolUrl,
   sanitizeMusePoolErrorDetail,
@@ -97,13 +101,14 @@ async function downloadBinary(
   timeoutMs: number,
   fallbackMime: string,
   context: string,
+  requestId?: string,
 ): Promise<MusePoolMediaOutput> {
   const safeUrl = resolveSameOriginMusePoolUrl(rawUrl, gatewayRootUrl);
   const managed = createRequestSignal(signal, timeoutMs);
   try {
     const res = await loopbackFetch(safeUrl, {
       method: 'GET',
-      headers: buildMusePoolHeaders(apiKey),
+      headers: buildMusePoolHeaders(apiKey, {}, requestId),
       signal: managed.signal,
     });
     if (!res.ok) {
@@ -111,7 +116,7 @@ async function downloadBinary(
         // fail-open: response body is diagnostic-only when throwing HTTP error
         return '';
       });
-      throw formatMusePoolHttpError(context, res.status, errText, apiKey);
+      throw formatMusePoolHttpError(context, res.status, errText, apiKey, requestId);
     }
     const buffer = Buffer.from(await res.arrayBuffer());
     if (buffer.byteLength === 0) throw new Error(`${context}: empty content`);
@@ -221,6 +226,7 @@ export async function generateViaMusePoolVideo(
   const duration = clampMusePoolDuration(opts.duration);
   const { aspectRatio, size } = resolveMusePoolAspectAndSize(opts.aspectRatio, opts.resolution);
   const videoMode = resolveMusePoolVideoMode(opts.videoMode, opts.mode);
+  const requestId = resolveMusePoolRequestId(opts.requestId);
 
   const payload: Record<string, unknown> = {
     model: opts.model,
@@ -257,7 +263,7 @@ export async function generateViaMusePoolVideo(
   try {
     createRes = await fetchText(
       videosUrl,
-      { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }), body: JSON.stringify(payload) },
+      { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }, requestId), body: JSON.stringify(payload) },
       opts.signal,
       60_000,
     );
@@ -266,7 +272,7 @@ export async function generateViaMusePoolVideo(
     throw new Error(`Muse Pool /v1/videos request failed: ${sanitizeMusePoolErrorDetail(err instanceof Error ? err.message : String(err), opts.apiKey)}`);
   }
 
-  if (!createRes.ok) throw formatMusePoolHttpError('Muse Pool /v1/videos failed', createRes.status, createRes.text, opts.apiKey);
+  if (!createRes.ok) throw formatMusePoolHttpError('Muse Pool /v1/videos failed', createRes.status, createRes.text, opts.apiKey, requestId);
   let job = parseJsonObject<MusePoolVideoJobResponse>(createRes.text, 'Muse Pool /v1/videos returned invalid JSON');
   const jobId = typeof job.id === 'string' && job.id.trim() ? job.id.trim() : undefined;
   let cancelDispatched = false;
@@ -278,7 +284,7 @@ export async function generateViaMusePoolVideo(
     try {
       await loopbackFetch(`${videosUrl}/${encodeURIComponent(jobId)}`, {
         method: 'DELETE',
-        headers: buildMusePoolHeaders(opts.apiKey),
+        headers: buildMusePoolHeaders(opts.apiKey, {}, requestId),
         signal: cancelSig.signal,
       }).catch(() => {
         // fail-open: remote cancellation is best-effort before rejecting aborted call
@@ -294,13 +300,13 @@ export async function generateViaMusePoolVideo(
       const outs: MusePoolMediaOutput[] = [];
       for (const item of body.data) {
         if (item.b64_json) outs.push({ buffer: Buffer.from(item.b64_json, 'base64'), mimeType: 'video/mp4' });
-        else if (item.url) outs.push(await downloadBinary(item.url, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed'));
+        else if (item.url) outs.push(await downloadBinary(item.url, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed', requestId));
       }
       if (outs.length > 0) return outs;
     }
     const singleUrl = body.url || body.video_url || body.output_url || body.outputs?.[0];
     if (singleUrl) {
-      return [await downloadBinary(singleUrl, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed')];
+      return [await downloadBinary(singleUrl, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed', requestId)];
     }
     return null;
   };
@@ -328,7 +334,7 @@ export async function generateViaMusePoolVideo(
         if (direct) return { outputs: direct, predictionId: jobId };
         const contentUrl = `${videosUrl}/${encodeURIComponent(jobId)}/content`;
         return {
-          outputs: [await downloadBinary(contentUrl, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed')],
+          outputs: [await downloadBinary(contentUrl, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed', requestId)],
           predictionId: jobId,
         };
       }
@@ -340,11 +346,11 @@ export async function generateViaMusePoolVideo(
 
       const pollRes = await fetchText(
         `${videosUrl}/${encodeURIComponent(jobId)}`,
-        { method: 'GET', headers: buildMusePoolHeaders(opts.apiKey, { Accept: 'application/json' }) },
+        { method: 'GET', headers: buildMusePoolHeaders(opts.apiKey, { Accept: 'application/json' }, requestId) },
         opts.signal,
         15_000,
       );
-      if (!pollRes.ok) throw formatMusePoolHttpError('Muse Pool video poll failed', pollRes.status, pollRes.text, opts.apiKey);
+      if (!pollRes.ok) throw formatMusePoolHttpError('Muse Pool video poll failed', pollRes.status, pollRes.text, opts.apiKey, requestId);
       job = parseJsonObject<MusePoolVideoJobResponse>(pollRes.text, `Muse Pool video poll returned invalid JSON for job ${jobId}`);
     }
     throw new Error(`Muse Pool video job ${jobId} timed out`);
@@ -369,6 +375,7 @@ export async function generateViaMusePoolImage(
 
   const { rootUrl, v1Url } = normalizeMusePoolEndpoints(opts.baseUrl);
   const { aspectRatio, size } = resolveMusePoolAspectAndSize(opts.aspectRatio, opts.resolution || '1K');
+  const requestId = resolveMusePoolRequestId(opts.requestId);
   const payload: Record<string, unknown> = {
     model: opts.model,
     prompt: opts.prompt,
@@ -392,7 +399,7 @@ export async function generateViaMusePoolImage(
   try {
     res = await fetchText(
       `${v1Url}/images/generations`,
-      { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }), body: JSON.stringify(payload) },
+      { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }, requestId), body: JSON.stringify(payload) },
       opts.signal,
       opts.timeoutMs ?? MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS,
     );
@@ -401,7 +408,7 @@ export async function generateViaMusePoolImage(
     throw new Error(`Muse Pool /v1/images/generations failed: ${sanitizeMusePoolErrorDetail(err instanceof Error ? err.message : String(err), opts.apiKey)}`);
   }
 
-  if (!res.ok) throw formatMusePoolHttpError('Muse Pool /v1/images/generations failed', res.status, res.text, opts.apiKey);
+  if (!res.ok) throw formatMusePoolHttpError('Muse Pool /v1/images/generations failed', res.status, res.text, opts.apiKey, requestId);
   const json = parseJsonObject<{ data?: Array<{ b64_json?: string; url?: string }> }>(
     res.text,
     'Muse Pool /v1/images/generations returned invalid JSON',
@@ -413,7 +420,7 @@ export async function generateViaMusePoolImage(
       const buffer = Buffer.from(item.b64_json, 'base64');
       if (buffer.byteLength > 0) outputs.push({ buffer, mimeType: inferImageMimeFromBytes(buffer) });
     } else if (typeof item.url === 'string' && item.url.trim()) {
-      outputs.push(await downloadBinary(item.url, rootUrl, opts.apiKey, opts.signal, 60_000, 'image/png', 'Muse Pool image download failed'));
+      outputs.push(await downloadBinary(item.url, rootUrl, opts.apiKey, opts.signal, 60_000, 'image/png', 'Muse Pool image download failed', requestId));
     }
   }
   if (!outputs.length) throw new Error('Muse Pool image endpoint returned no images');

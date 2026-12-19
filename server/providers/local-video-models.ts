@@ -26,6 +26,7 @@ export interface LocalVideoGenerationOptions {
   resolution?: string;
   aspectRatio?: string;
   seed?: number;
+  requestId?: string;
   signal?: AbortSignal;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -44,6 +45,7 @@ export interface LocalImageGenerationOptions {
   resolution?: string;
   referenceImages?: Array<string | Buffer>;
   seed?: number;
+  requestId?: string;
   signal?: AbortSignal;
   onProgress?: (status: string) => void | Promise<void>;
 }

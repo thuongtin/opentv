@@ -151,3 +151,12 @@ above. Agents connected over MCP can do the same with `opentv_add_node`
 
 The error codes come from the gateway's failure classifier and are passed
 through in the OpenTV job error.
+
+### Tracing one generation across OpenTV and Muse Accounts
+
+Each image or video generation sends one `X-Request-Id` header (`opentv_` plus 32 hex
+characters) on every gateway call it makes: create, poll, download and cancel. The
+gateway echoes it in its response header, in `error.request_id` and in the Job Journal
+record. A failed gateway call names it in the OpenTV error, for example
+`Muse Pool /v1/videos failed (HTTP 503, request opentv_...)`, so you can search the
+Muse Accounts logs and Job Journal for that id.
