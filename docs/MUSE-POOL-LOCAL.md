@@ -199,7 +199,7 @@ into:
 
 Keep both sides: take upstream's change, then re-apply the muse-pool branch
 or entry on top. If `skills/catalog.json` conflicts, take upstream's version and
-regenerate it with `npm run skills:check` (or the catalog script it names)
+regenerate it with `npm run skills:sync`, check it with `npm run skills:check`,
 instead of editing JSON by hand.
 
 ### Verify and restart
