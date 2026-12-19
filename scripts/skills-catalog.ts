@@ -7,6 +7,7 @@ import { CURATED_MODELS } from '../shared/model-presets.ts';
 import { listMcpToolCatalog } from '../server/mcp/tools.ts';
 import {
   ALLOWED_SKILL_FILE_EXTENSIONS,
+  ALLOWED_SKILL_TEXT_FILENAMES,
   DEFAULT_HOSTED_SKILLS_ORIGIN,
   DEFAULT_HOSTED_SKILLS_PREFIX,
   detectSkillCoverImage,
@@ -37,6 +38,9 @@ const MAX_SKILL_FILE_BYTES = 512 * 1024;
 const MAX_FILES_PER_SKILL = 32;
 
 export function inferSkillFileMediaType(relPath: string): string {
+  if (ALLOWED_SKILL_TEXT_FILENAMES.has(relPath)) {
+    return 'text/plain; charset=utf-8';
+  }
   const ext = path.extname(relPath).toLowerCase();
   switch (ext) {
     case '.md':

@@ -7,6 +7,8 @@ import { SwitchError } from '../agent-models/error.ts';
 import { createLink } from '../agent-models/link.ts';
 import { isLinkTextOutputModel, linkRoot, parseUpstreamAvailability } from '../providers/link.ts';
 import { DEFAULT_ATLASCLOUD_BASE_URL } from '../providers/atlascloud.ts';
+import { DEFAULT_MUSE_POOL_URL, detectLocalVideoEngine } from '../providers/local-video.ts';
+import { musePoolLoopbackRequest, normalizeMusePoolTextBaseUrl } from '../providers/muse-pool.ts';
 import { appendTextPath } from '../providers/text-url.ts';
 import { getAgentLinkProfile } from '../providers/opendesign.ts';
 import type { ProviderService } from '../providers/store.ts';
@@ -57,13 +59,17 @@ export function createVelaModelSource(profile = getAgentLinkProfile()): AgentMod
 
 async function compatibleSources(providers: ProviderService): Promise<AgentModelSource[]> {
   const configs = await providers.listProviders();
-  return configs.filter((p) => p.enabled &&
-    ((p.kind === 'atlascloud' && p.hasApiKey) || (p.kind === 'openai-compatible' && p.baseUrl && (p.hasApiKey || !KEY_REQUIRED_PRESETS.has(p.id)))))
+  return configs.filter((p) => p.enabled && (
+    (p.kind === 'atlascloud' && p.hasApiKey) ||
+    (p.kind === 'openai-compatible' && p.baseUrl && (p.hasApiKey || !KEY_REQUIRED_PRESETS.has(p.id))) ||
+    (p.kind === 'local-video' && detectLocalVideoEngine(p) === 'muse-pool')
+  ))
     .map((p) => {
-      const base = p.baseUrl || DEFAULT_ATLASCLOUD_BASE_URL;
+      const isMusePool = p.kind === 'local-video';
       return {
         id: 'opentv-byok-' + p.id,
         providerId: p.id,
+        ...(isMusePool ? { fetch: musePoolLoopbackRequest } : {}),
         async listModels(signal?: AbortSignal) {
           const rows = await providers.listModels({ providerId: p.id, modality: 'text', signal });
           const models = rows.filter(row => row.available !== false).map((row) => modelInfo({
@@ -74,7 +80,12 @@ async function compatibleSources(providers: ProviderService): Promise<AgentModel
           }
           return models;
         },
-        async baseUrl() { return appendTextPath(new URL(base), p.kind === 'atlascloud' ? 'v1' : '').href; },
+        async baseUrl() {
+          const base = isMusePool
+            ? normalizeMusePoolTextBaseUrl(p.baseUrl || DEFAULT_MUSE_POOL_URL)
+            : (p.baseUrl || DEFAULT_ATLASCLOUD_BASE_URL);
+          return appendTextPath(new URL(base), p.kind === 'atlascloud' ? 'v1' : '').href;
+        },
         apiKey: () => providers.getAgentProviderApiKey(p),
       };
     });
@@ -102,11 +113,24 @@ export async function selectAgentModel(
         if (providerId) throw unavailable();
         return [];
       });
-      if (!requested && choices.length) return { source, model: choices.find((m) => m.isDefault) ?? choices[0] };
+      if (!requested && choices.length) {
+        if (source.fetch) {
+          try {
+            await source.baseUrl();
+          } catch {
+            // fail-open: skip misconfigured loopback source during automatic fallback selection
+            continue;
+          }
+        }
+        return { source, model: choices.find((m) => m.isDefault) ?? choices[0] };
+      }
       const selected = choices.find((m) => m.id === model);
       if (selected) matches.push({ source, model: selected });
     }
-    if (matches.length === 1) return matches[0];
+    if (matches.length === 1) {
+      if (matches[0].source.fetch) await matches[0].source.baseUrl();
+      return matches[0];
+    }
     if (!automatic || matches.length > 1) throw unavailable();
   }
   if (!signedIn || !account) throw new AgentTurnError('not_signed_in', 'Sign in to OpenDesign.');

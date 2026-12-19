@@ -70,5 +70,6 @@ export interface AgentModelSource {
   baseUrl(): Promise<string | undefined>;
   apiKey(): Promise<string | undefined>;
   workspaceId?(): Promise<string | undefined>;
+  fetch?(url: string | URL, init?: RequestInit): Promise<Response>;
   listModels(signal?: AbortSignal): Promise<AgentModelInfo[]>;
 }

@@ -279,7 +279,15 @@ async function executeTurn(turn: PiTurn): Promise<void> {
       if (source.id === 'opentv-vela') {
         for (const [name, value] of Object.entries(amrHeaders(url))) headers.set(name, value);
       }
-      const response = await fetch(input, { ...init, headers, redirect: 'error' });
+      const response = source.fetch
+        ? await source.fetch(url, {
+          method: init?.method ?? (input instanceof Request ? input.method : undefined),
+          headers,
+          body: init?.body ?? (input instanceof Request && input.method !== 'GET' && input.method !== 'HEAD' ? await input.text() : undefined),
+          signal: init?.signal ?? (input instanceof Request ? input.signal : undefined),
+          redirect: 'error',
+        })
+        : await fetch(input, { ...init, headers, redirect: 'error' });
       if (!response.ok) {
         failure = await responseError(response, source.id === 'opentv-vela');
         if (source.id === 'opentv-vela') failure.linkStatus = response.status;
