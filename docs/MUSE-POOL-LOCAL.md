@@ -160,3 +160,72 @@ gateway echoes it in its response header, in `error.request_id` and in the Job J
 record. A failed gateway call names it in the OpenTV error, for example
 `Muse Pool /v1/videos failed (HTTP 503, request opentv_...)`, so you can search the
 Muse Accounts logs and Job Journal for that id.
+
+## 6. Keep this fork in sync with upstream
+
+This checkout is a GitHub fork of `nexu-io/opentv`. Upstream releases often, so
+pull its `main` into the fork regularly instead of letting the gap grow.
+
+### Pull upstream
+
+Either press **Sync fork** on the fork's GitHub page, or merge locally:
+
+```sh
+git remote add upstream https://github.com/nexu-io/opentv.git   # once
+git remote set-url --push upstream no_push                      # never push upstream
+git fetch upstream
+git switch -c sync/upstream-$(date +%Y%m%d) origin/main
+git merge upstream/main
+```
+
+Open the result as a pull request against the fork's own `main`
+(`gh pr create --repo <you>/opentv --base main`). Do not open it against
+`nexu-io/opentv`.
+
+### Resolve conflicts with muse-pool
+
+The provider lives mostly in its own files (`server/providers/muse-pool*.ts`,
+`tests/muse-pool-*.test.ts`, `skills/cinematic-video-master/`, this guide), which
+upstream never touches. Conflicts land in the shared files the provider hooks
+into:
+
+| File | What muse-pool adds there |
+| --- | --- |
+| `server/providers/store.ts` | the `muse-pool` preset, its 3 models and the readiness check |
+| `server/providers/local-video.ts`, `local-video-models.ts` | routing image and video jobs to `muse-pool-media.ts` |
+| `server/agents/pi-*.ts`, `server/agents/text-target.ts`, `server/index.ts` | chat through the gateway with redirects refused |
+| `server/skills/store.ts`, `scripts/skills-catalog.ts`, `shared/skill-catalog.ts`, `skills/catalog.json` | the bundled `cinematic-video-master` skill |
+| `README.md` | one line linking to this guide |
+
+Keep both sides: take upstream's change, then re-apply the muse-pool branch
+or entry on top. If `skills/catalog.json` conflicts, take upstream's version and
+regenerate it with `npm run skills:check` (or the catalog script it names)
+instead of editing JSON by hand.
+
+### Verify and restart
+
+```sh
+npm ci --include=optional            # when package-lock.json changed
+npm run typecheck
+npm run verify
+node --experimental-strip-types --test --test-concurrency=4 tests/muse-pool-*.test.ts
+npm run test:offline
+npm run build
+launchctl kickstart -k gui/$(id -u)/com.example.opentv
+curl -s http://127.0.0.1:41730/api/providers | grep -c muse-pool   # provider still listed
+```
+
+Then send one short chat through `muse-pool/muse-spark` as a smoke test.
+
+### Lessons learned
+
+- 2026-12: the fork started as a private standalone copy (not a GitHub fork),
+  so it had no **Sync fork** button and fell 13 commits behind. It was replaced
+  by a real public fork; the old repository was renamed and kept private for
+  its pull request history.
+- Before publishing a fork, scan every private commit
+  (`git log upstream/main..origin/main -p`) for tokens, personal paths and
+  emails. Docs here use placeholders (`/path/to/opentv`, `/Users/YOU`,
+  `com.example.opentv`) on purpose; keep it that way.
+- The only conflict in that sync was the README line linking to this guide,
+  because upstream rewrote the paragraph above it.
