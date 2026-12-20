@@ -2,7 +2,7 @@ import type { ProviderConfig, ModelDescriptor, ModelModality } from '../../share
 import { isArkVideoModel } from '../../shared/compatible-provider.ts';
 import { currentGeneration } from '../generation-tracking.ts';
 import { MissingProviderCredentialsError } from './errors.ts';
-import { detectLocalVideoEngine } from './local-video.ts';
+import { DEFAULT_LOCAL_H3_URL, detectLocalVideoEngine } from './local-video.ts';
 import { providerH3Model } from './local-video-models.ts';
 import { localFailure } from './local-diagnostics.ts';
 
@@ -38,4 +38,10 @@ export function localFallback(provider: ProviderConfig, id: string, modality: Mo
     providerId: provider.id, providerKind: 'local-video', modality,
     categories: ['local', 'free'], costTier: 'budget-10x', priceUsd: 0, priceLabel: 'Local · Free',
   };
+}
+
+// Muse Pool resolves its own default gateway; other local engines default to H3.
+export function localMediaBaseUrl(provider: ProviderConfig): string | undefined {
+  if (provider.baseUrl) return provider.baseUrl;
+  return detectLocalVideoEngine(provider) === 'muse-pool' ? undefined : DEFAULT_LOCAL_H3_URL;
 }

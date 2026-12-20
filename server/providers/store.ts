@@ -109,13 +109,12 @@ import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
-import { checkProviderSupport, localFallback } from './provider-support.ts';
+import { checkProviderSupport, localFallback, localMediaBaseUrl } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import { DEFAULT_MUSE_POOL_URL, extractMusePoolVideoRequestExtras, musePoolLoopbackRequest, normalizeMusePoolTextBaseUrl } from './muse-pool.ts';
 import {
-  DEFAULT_LOCAL_H3_URL,
   detectLocalVideoEngine,
   generateLocalImage, generateLocalVideo,
   listLocalVideoModels,
@@ -749,12 +748,6 @@ async function saveOutputIfRequested(
 }
 
 const MODEL_CATALOG_CACHE_TTL_MS = 30_000;
-
-// Muse Pool resolves its own default gateway; other local engines default to H3.
-function localMediaBaseUrl(provider: ProviderConfig): string | undefined {
-  if (provider.baseUrl) return provider.baseUrl;
-  return detectLocalVideoEngine(provider) === 'muse-pool' ? undefined : DEFAULT_LOCAL_H3_URL;
-}
 
 function sanitizeWorkspaceByUserMap(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
