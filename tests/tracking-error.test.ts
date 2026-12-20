@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { classifyTrackingError } from '../shared/tracking-config.ts';
+import { structuredTrackingError } from '../shared/tracking-error.ts';
+import { OpenDesignMediaError } from '../server/providers/opendesign.ts';
 
 it('separates HTTP 5xx and gateway failures from local runtime errors', () => {
   for (let status = 500; status < 600; status++) {
@@ -41,6 +43,30 @@ it('uses explicit provider statuses before gateway wording and unrelated numbers
     assert.equal(classifyTrackingError(message), category, message);
     assert.equal(classifyTrackingError(new Error(message)), category, message);
   }
+});
+
+it('does not classify a download-phase 402 as insufficient balance', () => {
+  assert.equal(structuredTrackingError({ status: 402, phase: 'download' }), 'runtime');
+  assert.equal(structuredTrackingError({ status: 402, phase: 'submit' }), 'insufficient_balance');
+});
+
+it('classifies real download-phase 402 errors as runtime despite billing text', () => {
+  const error = new OpenDesignMediaError(
+    'video',
+    402,
+    '{"error":"insufficient_balance"}',
+    undefined,
+    undefined,
+    'download',
+  );
+  assert.equal(classifyTrackingError(error), 'runtime');
+  assert.equal(
+    classifyTrackingError(Object.assign(
+      new Error('OpenDesign video download HTTP 402: {"error":"insufficient_balance"}'),
+      { phase: 'download', status: 402 },
+    )),
+    'runtime',
+  );
 });
 
 it('preserves rate limits and non-HTTP failures, including unrelated numbers', () => {

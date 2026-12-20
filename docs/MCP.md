@@ -12,6 +12,6 @@ A typical status before confirmation looks like this.
 {"signedIn":false,"mode":"none","pending":true}
 ```
 
-`signedIn` refers to OpenDesign. The mode is `none`, `byok` (an enabled provider has a key), `opendesign`, or `hybrid` (both). State checks refresh local credentials and never return the authorization URL. MCP waits up to 2.5 seconds for a usable link. A missing or rejected link ends the attempt so you can retry immediately. Pending browser confirmation expires after five minutes or when the server shuts down. Pending attempts belong to the process that started vela. Use that same MCP server for polling.
+`signedIn` refers to OpenDesign. The mode is `none`, `byok` (an enabled provider has a key), `opendesign`, or `hybrid` (both). State checks refresh local credentials and never return the authorization URL. When signed out with no pending attempt and an installed connector, status may include the last bounded `loginError` category (for example `cancelled`, `timeout` or `network_error`). MCP waits up to 2.5 seconds for a usable link. A missing or rejected link ends the attempt so you can retry immediately. Pending browser confirmation expires after five minutes or when the server shuts down. Pending attempts belong to the process that started vela. Use that same MCP server for polling.
 
 If HTTP cannot connect, start Studio or switch to stdio. If the local connector cannot supply a link, check the installation of `@powerformer/vela-cli` and network availability, then retry the login tool.

@@ -1,3 +1,6 @@
+import h3Copy from './local-h3-copy.json' with { type: 'json' };
+import dshTextErrors from './dsh-text-errors.json' with { type: 'json' };
+
 export type MediaLimit = 'video_concurrency_limit_exceeded' | 'tier_limit_exceeded' | 'rate_limited';
 
 export function mediaLimitMessage(code: string | undefined, zh: boolean) {
@@ -19,8 +22,26 @@ export function mediaLimitMessage(code: string | undefined, zh: boolean) {
 
 const CANVAS_REVISION_CONFLICT_RE = /\bCanvas revision conflict\b/i;
 
+// Older canvases contain a machine-specific directory and developer script.
+export function localH3WeightMessage(message: string, zh: boolean) {
+  const engine = /h3-ncnn-vulkan (?:weights not found|binary connected, but model weights)/i.test(message)
+    ? 'Vulkan'
+    : /Verify FL2VA weights in Local H3 settings|h3\.c binary connected, but model weights/i.test(message)
+      ? 'Metal' : undefined;
+  if (!engine) return;
+  return h3Copy.weights[zh ? 'zh' : 'en'].replace('{engine}', engine);
+}
+
 export function sanitizeUserErrorMessage(message: string | undefined, zh: boolean): string | undefined {
   if (!message) return message;
+  const weights = localH3WeightMessage(message, zh);
+  if (weights) return weights;
+  // Canvas workflows persist the message without the agent error code.
+  if (zh) {
+    for (const copy of Object.values(dshTextErrors)) {
+      if (message === copy['en-US']) return copy['zh-CN'];
+    }
+  }
   if (CANVAS_REVISION_CONFLICT_RE.test(message)) {
     return mediaLimitMessage('CANVAS_REVISION_CONFLICT', zh);
   }

@@ -12,7 +12,7 @@ import type { startDiagnostics } from './observability.ts';
 export function desktopRecovery(options: {
   tracker?: import('./startup.ts').DesktopTracker;
   diagnostics: Pick<ReturnType<typeof startDiagnostics>,
-    'incidentId' | 'exportArchive' | 'openLogs' | 'rendererGone' | 'rendererLoadFailed' | 'rendererHung' | 'serviceUnhealthy'>;
+    'incidentId' | 'sessionEnded' | 'exportArchive' | 'openLogs' | 'rendererGone' | 'rendererLoadFailed' | 'rendererHung' | 'serviceUnhealthy'>;
   Window: typeof BrowserWindow;
   dialogs: typeof dialog;
   manager: DesktopSidecarManager;
@@ -46,7 +46,7 @@ export function desktopRecovery(options: {
     loaded?: () => void;
     launch?: { sidecarReady(): void; failed(error: unknown): void };
   } = {}) {
-    const live = () => !shuttingDown() && !closing?.() && !win.isDestroyed();
+    const live = () => !diagnostics.sessionEnded && !shuttingDown() && !closing?.() && !win.isDestroyed();
     // Only the first window has a launch. Until both milestones, failStartup
     // owns failures even in builds where telemetry is disabled.
     let revealed = false;
@@ -178,6 +178,12 @@ export function desktopRecovery(options: {
         if (service.url && !paused) void navigate(service.url, false);
       },
       hung: diagnostics.rendererHung,
+      crashDuringClose(reason, exitCode) {
+        // Before first reveal/load, failStartup owns the original failure.
+        if (launch && awaitingWorkspace()) return;
+        diagnostics.rendererGone(reason, exitCode);
+        options.rendererGone?.(reason);
+      },
       crashed(reason, exitCode, pause) {
         diagnostics.rendererGone(reason, exitCode);
         if (launch && awaitingWorkspace()) return launch.failed(new Error('Renderer crashed'));

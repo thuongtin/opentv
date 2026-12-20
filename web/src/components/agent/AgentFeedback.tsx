@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { safeRechargeUrl } from '@shared/link-billing';
 import { external, getHost } from '@/host';
+import { useI18n } from '@/store/useI18n';
 import { getTranslations } from '@/i18n';
 import { workspaceUnavailable } from '@/i18n/pricing';
 import { Button } from 'open-design-ui/button';
@@ -23,11 +24,11 @@ async function openRecharge(url: string) {
   }
 }
 
-export function AgentErrorNotice({ error }: { error: AgentTurnError }) {
+export function AgentErrorNotice({ error, partialAnswer }: { error: AgentTurnError; partialAnswer?: boolean }) {
   const locale = useAppStore((s) => s.locale);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const openSettings = useAppStore((s) => s.openSettings);
-  const copy = getTranslations(locale).agentFeedback;
+  const copy = useI18n().agentFeedback;
   const [entryId, setEntryId] = useState<string>(() => createTrackingEntryId());
   const pricingEnabled = useAppStore(s => s.runtimeConfig.featureFlags.pricingPageEnabled);
   const isBillingError = error.code === 'tier_limit_exceeded' || error.code === 'insufficient_balance';
@@ -54,14 +55,30 @@ export function AgentErrorNotice({ error }: { error: AgentTurnError }) {
         }
       : undefined,
   );
+  const partial = partialAnswer ? copy.dshPartial + ' ' : '';
+  switch (error.code) {
+    case 'dsh_empty_output':
+      return <div role="alert">{copy.dshEmpty}</div>;
+    case 'dsh_missing_credential':
+      return <div role="alert">{partial}{copy.dshCredentials}</div>;
+    case 'dsh_terminal_error':
+    case 'dsh_reported_error':
+    case 'dsh_nonzero_exit':
+      return <div role="alert">{partial}{copy.dshFailed}</div>;
+    case 'dsh_timeout':
+      return <div role="alert">{partial}{copy.dshTimeout}</div>;
+    case 'dsh_cli_unavailable':
+    case 'dsh_launch_error':
+      return <div role="alert">{copy.dshUnavailable}</div>;
+  }
   if (error.code === 'dsh_missing_provider' || error.code === 'dsh_config_error') {
     return (
       <div role="alert">
-        {error.code === 'dsh_missing_provider' ? copy.dshMissingProvider : copy.dshConfigError}
+        {partial}{error.code === 'dsh_missing_provider' ? copy.dshMissingProvider : copy.dshConfigError}
         {error.message && (
           <details>
-            <summary>{locale === 'zh-CN' ? '技术详情' : 'Technical details'}</summary>
-            {error.message}
+            <summary>{copy.dshDetails}</summary>
+            {error.code === 'dsh_missing_provider' ? copy.dshProviderDetail : copy.dshConfigDetail}
           </details>
         )}
       </div>

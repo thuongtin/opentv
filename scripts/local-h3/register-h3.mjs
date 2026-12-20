@@ -145,7 +145,7 @@ async function register(opts, assertLocked) {
     baseUrl: opts.baseUrl,
     ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
     defaultVideoModel: prev?.defaultVideoModel || 'local/minimax-h3-fl2va',
-    defaultImageModel: prev?.defaultImageModel || 'local/minimax-h3-image',
+    defaultImageModel: opts.engine === 'h3c' || opts.engine === 'h3-ncnn' ? undefined : prev?.defaultImageModel || 'local/minimax-h3-image',
     notes: buildNotes(opts),
     updatedAt: new Date().toISOString(),
   };

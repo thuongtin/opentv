@@ -99,6 +99,7 @@ export class TurnProgress {
   private lastRemindedStage = this.stage;
   private readonly reminded = new Set<string>();
   private steps = 0;
+  hasSuccessfulTool = false;
   private chars = 0;
   private readonly outcomes: Data[] = [];
   private readonly pages = new Map<string, string>();
@@ -120,6 +121,7 @@ export class TurnProgress {
     const stage = stageFor(name, node);
     const status = job.status ?? data.jobStatus ?? data.status;
     const failed = data.error || data.ok === false || status === 'error' || status === 'cancelled';
+    if (!failed && status !== 'failed') this.hasSuccessfulTool = true;
     if (!stage && !failed && !job.id) return;
     if (stage && !failed) this.stage = stage;
     const outputs = data.outputs ?? node.outputs ?? record(node.data).outputAssets;

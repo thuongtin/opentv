@@ -1,7 +1,7 @@
 import { useI18n } from '../../store/useI18n';
 import { ModalDialog, ModalTitle } from './ModalDialog';
 import { animateSpinner } from '@/utils/animateSpinner';
-import { formatUserError } from '@/utils/errorDisplay';
+import { formatUserError, scultaOutputError } from '@/utils/errorDisplay';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import RiBox3Line from 'open-design-ui/icons/box-3-line';
 import RiCheckboxCircleLine from 'open-design-ui/icons/checkbox-circle-line';
@@ -112,7 +112,7 @@ export const ScultaStudioModal: React.FC<ScultaStudioModalProps> = ({
     );
   }, [project, projectAssets]);
 
-  const labels = useI18n().desktopControls;
+  const t = useI18n();
 
   // Fetch Sculta status + presets + project assets on open
   useEffect(() => {
@@ -209,9 +209,9 @@ export const ScultaStudioModal: React.FC<ScultaStudioModalProps> = ({
       );
     } catch (err) {
       if (err instanceof JobCancelledError) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      setBuildError(formatUserError(msg, isZh ? 'zh-CN' : 'en-US'));
-      pushToast(isZh ? '3D 建模失败，请检查建模代码' : 'Could not build the 3D model. Check the code.', 'error');
+      const outputError = scultaOutputError(err, t);
+      setBuildError(outputError ?? formatUserError(err, locale));
+      pushToast(outputError ?? (isZh ? '3D 建模失败，请检查建模代码' : 'Could not build the 3D model. Check the code.'), 'error');
     } finally {
       setBuilding(false);
     }
@@ -389,7 +389,7 @@ export const ScultaStudioModal: React.FC<ScultaStudioModalProps> = ({
       );
     } catch (err) {
       if (err instanceof JobCancelledError) return;
-      pushToast(err instanceof Error ? err.message : String(err), 'error');
+      pushToast(scultaOutputError(err, t) ?? (err instanceof Error ? err.message : String(err)), 'error');
     } finally {
       setCapturing(null);
     }
@@ -556,7 +556,7 @@ export const ScultaStudioModal: React.FC<ScultaStudioModalProps> = ({
               <input
                 type="text"
                 className="otv-input"
-                aria-label={labels.model} value={modelName}
+                aria-label={t.desktopControls.model} value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
                 placeholder={isZh ? '模型名称 (如 cyber-street)' : 'Model name'}
               />
@@ -601,7 +601,7 @@ export const ScultaStudioModal: React.FC<ScultaStudioModalProps> = ({
             >
               <textarea
                 className="otv-textarea"
-                aria-label={labels.script} value={code}
+                aria-label={t.desktopControls.script} value={code}
                 onChange={(e) => setCode(e.target.value)}
                 spellCheck={false}
                 placeholder={`# Sculta-Pipe (Z-up, default m)\nbase = box(1.2, 0.8, 0.2, at=(0,0,0.1)) | mat("primary", color=(0.3,0.34,0.4))`}

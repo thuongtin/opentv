@@ -1,10 +1,15 @@
+import type { app } from 'electron';
 import type { UpdateStatus } from '../../shared/update-status.ts';
 import type { AppUpdater } from 'electron-updater';
 
 import { classifyTrackingError } from '../../shared/tracking-config.ts';
 import type { UpdateEvent } from './updateTracking.ts';
 
-
+// Electron broadcasts confirmed WM_ENDSESSION to all surviving windows.
+// The workspace may already be gone. A query alone can still be cancelled.
+export function onWindowsSessionEnd(application: typeof app, end: () => void) {
+  application.on('browser-window-created', (_, win) => win.once('session-end', end));
+}
 
 export function updateErrorCategory(error: unknown): Extract<UpdateStatus, { failure: string }>['failure'] {
   const { code, message, statusCode } = (error ?? {}) as NodeJS.ErrnoException & { statusCode?: number };
@@ -26,10 +31,22 @@ export function failure(error?: unknown) {
 export type Updater = Pick<AppUpdater, 'logger' | 'allowDowngrade' | 'autoDownload' | 'autoInstallOnAppQuit' | 'disableWebInstaller' |
   'allowPrerelease' | 'isUpdateSupported' | 'setFeedURL' | 'once' | 'on' | 'checkForUpdates' | 'quitAndInstall'>;
 
+export function busyCode(error: unknown) {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === 'EBUSY' || code === 'ERROR_SHARING_VIOLATION' ? code : undefined;
+}
+
+function installFailure(error: unknown) {
+  return busyCode(error)
+    ? { outcome: 'failure', error_category: 'file_busy' } as const : failure(error);
+}
+
 interface InstallTracking {
+  platform?: NodeJS.Platform;
   beforeRestart?: (version: string) => void;
   report: (event: UpdateEvent, afterStop?: boolean) => void;
   flush: () => Promise<unknown> | undefined;
+  flushFailure?: () => Promise<unknown> | undefined;
   staged: () => { updater: Updater; target: string } | undefined;
 }
 
@@ -40,11 +57,43 @@ export type InstallPreparation =
   | { status: 'offline' | 'failed'; error: unknown };
 
 export function createShutdown(
-  stop: () => Promise<void>, quit: (automatic?: ReturnType<InstallTracking['staged']> | null) => void, showInstallError: (reason?: InstallPreparation['status']) => void, tracking?: InstallTracking,
+  stop: () => Promise<void>,
+  quit: (automatic?: ReturnType<InstallTracking['staged']> | null, rejected?: (error: unknown) => void) => void,
+  showInstallError: (reason?: InstallPreparation['status']) => void, tracking?: InstallTracking,
   prepareInstall?: (mode: 'quit' | 'restart', beforeNative?: QuitGuard) => Promise<InstallPreparation>,
 ) {
   let quitRequested = false;
   let state: 'running' | 'stopping' | 'stopped' = 'running';
+
+  // Once the service has stopped there is no later pre-quit drain and no
+  // install marker for a failed preflight. Flush only the tracking queue.
+  async function drainFailure() {
+    if (!tracking) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 1250); }),
+        tracking.flushFailure ? tracking.flushFailure() : tracking.flush(),
+      ]);
+    } catch {
+      console.warn('quit_update_failure_flush_failed');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // A native handoff can throw, emit an error, or do both. Preserve the
+  // first cause before recovery starts another copy of the application.
+  function watchHandoff(updater: Updater, target: string, mode: 'quit' | 'startup') {
+    let reported = false;
+    const reject = (error: unknown) => {
+      if (reported) return;
+      reported = true;
+      tracking?.report({ type: 'install_finished', target, mode, ...installFailure(error) });
+    };
+    updater.once('error', reject);
+    return reject;
+  }
 
   async function shutdown(restart?: Updater, version?: string, canQuit?: QuitGuard) {
     if (state !== 'running') return;
@@ -54,6 +103,7 @@ export function createShutdown(
     let failed = false;
     let prepared = !prepareInstall;
     let committed = false;
+    let armed: ReturnType<InstallTracking['staged']>;
     async function drainAndStop() {
       if (tracking) await tracking.flush();
       await stop();
@@ -65,7 +115,7 @@ export function createShutdown(
       if (restart) {
         // NSIS also listens for normal quit. A failed restart must not install.
         restart.autoInstallOnAppQuit = false;
-        if (version) tracking?.report({ type: 'install_finished', target: version, mode, ...failure(error) });
+        if (version) tracking?.report({ type: 'install_finished', target: version, mode, ...installFailure(error) });
         showInstallError();
         if (committed) return quit(null);
       }
@@ -86,7 +136,8 @@ export function createShutdown(
         prepared = result.status === 'ready';
         if (!prepared) {
           if (target && 'error' in result && (restart || result.status !== 'offline')) {
-            tracking?.report({ type: 'install_finished', target, mode, ...failure(result.error) });
+            tracking?.report({ type: 'install_finished', target, mode, ...installFailure(result.error) });
+            if (committed) await drainFailure();
           }
           if (restart) {
             restart.autoInstallOnAppQuit = false;
@@ -100,7 +151,9 @@ export function createShutdown(
           return result.status;
         }
       }
+      if (prepared && !restart && tracking?.platform === 'win32') armed = tracking.staged();
       if (!committed) await drainAndStop();
+      armed = undefined;
       // A download can finish during shutdown. Use the pinned version, never
       // the metadata from a later scheduled check.
       const staged = restart || !prepared ? undefined : tracking?.staged();
@@ -110,13 +163,8 @@ export function createShutdown(
       // Allow the final before-quit from Electron or Squirrel through.
       state = 'stopped';
       if (!restart) {
-        if (staged) {
-          // The native quit hook runs too late to await a network flush.
-          staged.updater.once('error', error => tracking?.report({
-            type: 'install_finished', target: staged.target, mode: 'quit', ...failure(error),
-          }));
-        }
-        if (committed) return quit(staged ?? null);
+        const rejected = staged && watchHandoff(staged.updater, staged.target, 'quit');
+        if (committed) return quit(staged ?? null, rejected);
         return quit();
       }
 
@@ -127,6 +175,17 @@ export function createShutdown(
       if (version) tracking?.beforeRestart?.(version);
       restart.quitAndInstall(true, true);
     } catch (error) {
+      if (armed) {
+        // A failed service stop must not let the Windows exit hook start
+        // replacing files still held by the old process.
+        armed.updater.autoInstallOnAppQuit = false;
+        try {
+          tracking?.report({ type: 'install_finished', target: armed.target, mode, ...installFailure(error) });
+          await drainFailure();
+        } catch {
+          console.warn('quit_update_failure_flush_failed');
+        }
+      }
       fail(error);
     }
   }
@@ -145,7 +204,7 @@ export function createShutdown(
       } catch (error) {
         // No install_started receipt exists yet to replay this failure.
         try {
-          tracking?.report({ ...install, type: 'install_finished', ...failure(error) });
+          tracking?.report({ ...install, type: 'install_finished', ...installFailure(error) });
           await tracking?.flush();
         } catch {
           console.warn('startup_update_failure_flush_failed');
@@ -156,8 +215,7 @@ export function createShutdown(
       }
       state = 'stopped';
       tracking?.report({ ...install, type: 'install_started' }, true);
-      staged.updater.once('error', error => tracking?.report({ ...install, type: 'install_finished', ...failure(error) }));
-      quit(staged);
+      quit(staged, watchHandoff(staged.updater, staged.target, 'startup'));
       return true;
     },
     get active() { return state !== 'running'; },

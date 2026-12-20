@@ -10,6 +10,7 @@ import { prepareNetwork, sendProxy, type ProxyOptions, type ResolveProxy } from 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { prewarmAppImage } from './prewarm.ts';
+import { recordCleanup, sidecarFailure, type StopAction } from './sidecar-failure.ts';
 import { waitForSidecar } from './sidecar-ipc.ts';
 import { asyncToolchainDirs } from '../../server/toolchain.ts';
 import { existsSync } from 'node:fs';
@@ -145,6 +146,7 @@ export class DesktopSidecarManager {
   private network?: ReturnType<typeof prepareNetwork>;
   private child: ChildProcess | null = null;
   private stopping = false;
+  private readonly stopActions = new WeakMap<ChildProcess, StopAction>();
   onUnexpectedExit?: () => void;
   private stopTask?: Promise<StopResult | undefined>;
   private lastPort?: number;
@@ -252,20 +254,20 @@ export class DesktopSidecarManager {
     const compiled = path.join(this.appRoot, 'server', 'index.mjs');
     const serverEntry = existsSync(compiled) ? compiled : path.join(this.appRoot, 'server', 'index.ts');
     if (!existsSync(serverEntry)) {
-      throw new Error(`${BRAND.displayName} server entry not found at ${serverEntry}`);
+      throw sidecarFailure('entry', new Error(`${BRAND.displayName} server entry not found at ${serverEntry}`));
     }
 
     const network = prepareNetwork({ ...process.env, OPENTV_EXTRA_CA_CERTS: this.extraCa }, this.resolveProxy, this.proxyOptions);
     // A live renderer must be able to flush unsaved edits to its original origin after a crash.
     const preferred = this.lastPort ?? this.preferredPort;
     const [{ port }, desktopPath, networkEnv, devTools] = await Promise.all([
-      preferred ? resolvePreferredPort('127.0.0.1', preferred) : { port: 0 },
+      preferred ? resolvePreferredPort('127.0.0.1', preferred).catch(error => { throw sidecarFailure('port', error); }) : { port: 0 },
       process.env.PATH === '' ? '' : augmentDesktopPath(),
       network.startup,
       !this.packaged && import('./sidecar-network.ts'),
       this.packaged && prewarmAppImage(this.appRoot),
     ]);
-    if (signal?.aborted || this.stopping) throw new Error('Sidecar startup cancelled');
+    if (signal?.aborted || this.stopping) throw sidecarFailure('cancelled', new Error('Sidecar startup cancelled'));
     this._origin = this._appUrl = '';
     this.sessionToken = undefined;
 
@@ -294,6 +296,9 @@ export class DesktopSidecarManager {
       OPENTV_PROJECTS_DIR: this.projectsDir,
       OPENTV_API_ENV: API_ENV,
       ...(API_ENV === 'test' && process.env.OPENTV_PRISM_ENV !== 'off' ? { OPENTV_PRISM_ENV: 'dev' } : {}),
+      ...(networkEnv.OPENTV_PRISM_PRICING_RESOURCE_ID?.trim()
+        ? { OPENTV_PRISM_PRICING_RESOURCE_ID: networkEnv.OPENTV_PRISM_PRICING_RESOURCE_ID.trim() }
+        : {}),
       ...(desktopEnvironment?.candidate ? {
         AMR_HOME: desktopEnvironment.candidate.velaHome,
         OPENTV_CONFIG_PATH: path.join(desktopEnvironment.candidate.home, 'config.json'),
@@ -323,15 +328,22 @@ export class DesktopSidecarManager {
       env.NODE_USE_ENV_PROXY = '0';
       env.OPENTV_INSTALL_ENV_PROXY = '1';
     }
-    const child = spawn(nodeBin, args, {
-      cwd: this.appRoot,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      detached: process.platform !== 'win32',
-      windowsHide: true,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(nodeBin, args, {
+        cwd: this.appRoot,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        detached: process.platform !== 'win32',
+        windowsHide: true,
+      });
+    } catch (error) {
+      throw sidecarFailure('spawn', error);
+    }
     watchSidecarGroups(child);
-    this.child = child;
+    // Node returns a handle without a PID on failed spawn. Its error is
+    // asynchronous and no exit is promised, even if shutdown wins the race.
+    this.child = child.pid ? child : null;
     this.network = network;
     this.onSpawn?.(child);
 
@@ -370,12 +382,11 @@ export class DesktopSidecarManager {
       }
     });
 
-    let spawnError: Error | undefined;
-    child.on('error', error => {
-      spawnError = error;
-      if (this.child === child && !child.pid) this.child = null;
-    });
     let ready = false;
+    // Keep a listener after the readiness wait, including during cancellation.
+    child.on('error', () => {
+      if (ready || this.stopping) log?.log('sidecar', 'warn', 'ipc_error');
+    });
     child.once('exit', (code, signal) => {
       if (this.child !== child) return;
       this.child = null;
@@ -387,15 +398,24 @@ export class DesktopSidecarManager {
 
     try {
       const result = await waitForSidecar(child, port ? 'http://127.0.0.1:' + port : '', this.packaged ? 90_000 : 45_000, signal);
-      if (this.child !== child || !this.isRunning()) throw new Error('Sidecar startup cancelled');
+      if (this.child !== child || !this.isRunning()) throw sidecarFailure('cancelled', new Error('Sidecar startup cancelled'));
       this._origin = this._appUrl = result.url;
       this.sessionToken = result.apiToken;
       this.lastPort = Number(new URL(result.url).port);
       ready = true;
       this.diagnostics?.ready();
     } catch (error) {
-      await this.stop();
-      throw spawnError ?? error;
+      // A later IPC error or shutdown deadline must not replace the first failure.
+      try {
+        const stopped = await this.stop();
+        // The child can already have exited between disconnect and this catch.
+        const exited = child.pid && (child.exitCode !== null || child.signalCode != null);
+        recordCleanup(error, this.stopActions.get(child) ?? 'none',
+          stopped ?? (exited ? { code: child.exitCode, signal: child.signalCode } : undefined));
+      } catch {
+        recordCleanup(error, this.stopActions.get(child) ?? 'none', 'unconfirmed');
+      }
+      throw error;
     }
 
     return { appUrl: this.appUrl, apiOrigin: this.origin, managed: true };
@@ -421,15 +441,17 @@ export class DesktopSidecarManager {
     if (!child) return;
     if (child.exitCode !== null || child.signalCode != null) {
       this.child = null;
-      return { code: child.exitCode, signal: child.signalCode, forced: child.signalCode === 'SIGKILL' };
+      return { code: child.exitCode, signal: child.signalCode, forced: false };
     }
     return new Promise<StopResult>((resolve, reject) => {
       let settled = false;
       let forced = false;
       const force = (reason: string) => {
-        forced = true;
-        this.diagnostics?.logger.log('sidecar', 'warn', 'forced_stop', { reason });
-        killSidecarTree(child);
+        this.stopActions.set(child, 'kill');
+        // Attempt, signal submission and observed exit are independent.
+        const sent = killSidecarTree(child);
+        forced ||= sent;
+        this.diagnostics?.logger.log('sidecar', 'warn', sent ? 'forced_stop' : 'force_unconfirmed', { reason });
       };
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       const done = (code = child.exitCode, signal = child.signalCode) => {
@@ -437,7 +459,7 @@ export class DesktopSidecarManager {
         settled = true;
         clearTimeout(killTimer);
         if (this.child === child) this.child = null;
-        const result = { code, signal, forced: forced || signal === 'SIGKILL' };
+        const result = { code, signal, forced };
         if (result.forced || code !== 0 || signal) this.diagnostics?.logger.log('sidecar', 'warn', 'abnormal_stop', result);
         // A confirmed exit still releases the installer. Only a live child
         // after the confirmation deadline rejects the handoff.
@@ -450,13 +472,17 @@ export class DesktopSidecarManager {
         if (settled) return;
         try {
           if (process.platform === 'win32' && child.pid) force('ipc_unavailable');
-          else child.kill('SIGTERM');
+          else {
+            this.stopActions.set(child, 'term');
+            child.kill('SIGTERM');
+          }
         } catch {
           // The process may already be exiting.
         }
       };
       if (child.connected) {
         try {
+          this.stopActions.set(child, 'shutdown');
           child.send('opentv:shutdown', error => { if (error) terminate(); });
         } catch {
           terminate();

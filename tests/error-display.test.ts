@@ -1,3 +1,4 @@
+import { getTranslations } from '../web/src/i18n/index.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,6 +9,7 @@ import { classifyNodeError } from '../web/src/utils/monetization.ts';
 import {
   extractRequiredCredits,
   formatUserError,
+  scultaOutputError,
   isContentSafetyError,
 } from '../web/src/utils/errorDisplay.ts';
 
@@ -296,4 +298,29 @@ describe('OPEND-7565: one content safety check for canvas, adaptation and server
       assert.equal(err.message, '内容未通过审核，请调整后再试。', code);
     }
   });
+});
+
+it('explains invalid Sculta formats in both languages', () => {
+  for (const format of ['PNG', 'GLB', 'SVG']) {
+    const message = `Sculta produced an invalid ${format} file.`;
+    for (const locale of ['zh-CN', 'en-US', 'ja-JP', 'ko-KR'] as const) {
+      const localized = scultaOutputError(new Error(message), getTranslations(locale));
+      assert.ok(localized);
+      assert.equal(formatUserError(localized, locale, { context: 'toast' }), localized);
+    }
+    assert.match(scultaOutputError(message, getTranslations('en-US')) ?? '', new RegExp(`invalid ${format}`));
+    assert.match(scultaOutputError(message, getTranslations('zh-CN')) ?? '', new RegExp(`${format} 文件格式无效`));
+  }
+});
+
+it('distinguishes empty Sculta output from a mismatched format', () => {
+  for (const format of ['PNG', 'GLB', 'SVG']) {
+    const error = new Error(`Sculta produced an empty ${format} file or invalid output.`);
+    for (const locale of ['zh-CN', 'en-US'] as const) {
+      const localized = scultaOutputError(error, getTranslations(locale));
+      assert.ok(localized);
+      assert.match(localized, new RegExp(`${format} (文件为空|file is empty)`));
+      assert.equal(formatUserError(localized, locale, { context: 'toast' }), localized);
+    }
+  }
 });

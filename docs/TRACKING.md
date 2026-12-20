@@ -236,6 +236,7 @@ OpenDesign 账号请求仅对正式 API 和 Link 两个精确 HTTPS origin 发�
 | `canvas_node_error` | `node_402_topup` / `node_403_upgrade` / `open_byok` | `core` | `hook_id`、`entry_id`、`node_type`、`work_id` | 节点计费报错点击充值/升级或切换 BYOK |
 | `template_quick_edit` | `select_step` / `dismiss` | `core` / `utility` | `work_id` | 模板快速编辑切步或关闭 |
 | `stage3d` | `add_stage3d` / `open_sculta` / `open_director_3d` / `sync_cameras` / `build_scene` | `core` | `trigger`、`option_value`、`work_id` | 左侧 3D 场景按钮、3D 节点与 Sculta 工作室交互 |
+| `remake` | `analyze_reference` / `draft_script` / `build_workflow` | `core` | `option_value`、`aspect_ratio`、`shot_count` | 短剧改编的分析、写剧本、创建工作流。旧版 `create_session`、`generate_cast`、`start_job` 已退出注册表 |
 | `storyboard` | `stitch_all` | `core` | `work_id` | 故事板一键合成成片 |
 | `interactive` | `create_story` / `import_canvas` / `switch_mode` / `play_story` / `swap_media` / `generate_media` / `canvas_sync` / `run_simulation` / `export_story` / `share_story` | `core` / `navigation` | `work_id`、`template_id`、`option_value`、`trigger` | 互动影游大厅与工作台建树、画布导入、模式切换、立即试玩、换片、节点 AI 生图/生视频、主画布精修同步、全路径模拟、离线导出与云端公开分享 |
 | `workspace_chrome` / `overlay` | `switch_view_mode` / `open_modal` | `navigation` / `core` | `view_mode`、`nav_target`、`modal_kind`、`work_id` | 切换无限画布 / 故事板视图与打开 3D 导演/剪辑工作台 |
@@ -265,7 +266,7 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
 - 用 `page_view(page=pricing)` 统计到达，按会话关联入口。用 `pricing.top_up` 统计充值意向，每次有效操作生成一个 `entry_id`。未登录时 `next_step=login`，沿用该 ID 关联登录点击与结果。登录请求和浏览器授权等待期间忽略重复点击，失败后重试生成新 ID。已登录时记录 `amr` 或 `blocked`。禁用态的错误提示按 `recharge_blocked` 曝光统计。
 - 充值上下文包括 `signed_in`、`recharge_kind`（first / repeat / unknown）和 `balance_band`（empty / under_10 / 10_to_99 / 100_plus / unknown）。首充资格优先，未返回首充标志且命中有效复充活动时记为 `repeat`，缺少资格信息时记为 `unknown`。余额不传精确值。金额按 `amount_kind` 区分 preset / custom，`amount_usd` 是所选本金，`estimated_bonus_cents` 是预估赠金（美分）。自定义金额达到 $1,000 时只记 `amount_band=1000_plus`。
 - `custom_amount` 在用户编辑后失焦或提交时仅记一次。无效输入仅记校验分类（below_minimum / above_limit / invalid），不传输入内容。联系销售的 `large_amount` 按当前配置阈值计算。
-- 用 `entry_id` 关联 `external_navigation_result(target=amr_recharge)`。按 `request_sent` 区分是否发起请求，按 `stage` 定位准备、弹窗、请求、响应、工作区变更或打开外链阶段。明确返回 409 `workspace_changed` 时记为 `aborted/scope_changed`，503 等请求失败记为 `failed/request`。结果为 `failed`、`aborted` 或 `dispatched`。最后一项仅代表客户端已发起跳转，无法判断 AMR 是否加载、是否进入 Stripe 或付款到账。新增事件不含工作区标识、原始错误、登录凭证或目标链接。
+- 用 `entry_id` 关联 `external_navigation_result(target=amr_recharge)`。按 `request_sent` 区分是否发起请求，按 `stage` 定位准备、弹窗、请求、响应、工作区变更或打开外链阶段。明确返回 409 `workspace_changed` 时记为 `aborted/scope_changed`，返回 409 `offer_changed` 或换金额核销发现旧单已付（`already_paid`）时记为 `aborted/response`，503 等请求失败记为 `failed/request`。结果为 `failed`、`aborted` 或 `dispatched`。最后一项仅代表客户端已发起跳转，无法判断 AMR/Stripe 是否加载或付款到账。新增事件不含工作区标识、订单编号、原始错误、登录凭证或目标链接。
 
 ### 4.5 服务端与 MCP 业务事件私参
 
@@ -293,11 +294,13 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - 登录专用 `error_category` 仅在非成功时上报。用户取消、网页拒绝授权（`oauth_denied`）记 `cancelled`，授权过期、等待授权链接或确认超时记 `timeout`。浏览器启动失败后仍允许手动完成，若最终等待超时则记 `outcome=timeout` 和 `error_category=browser_open_error`。
   - 其他失败类别为 `network_error`、`browser_open_error`、`credential_persist_error`、`vela_binary_missing`、`invalid_authorization_url`、`invalid_state`、`runtime`（无法识别）。旧版连接器按已知诊断和退出码归类。
   - 可选 `exit_code` 为已知的进程退出码（整数）。可选 `auth_stage` 只取匹配本次尝试的 jsonl-v1 阶段 `attempt_started | device_auth_create_result | activation_ready | browser_open_result | device_authorization_result | token_exchange_result | credential_persist_result`。不上传授权 URL、设备码、原始输出、错误文本或凭据。
+  - 登录终态附加 `auth_url_ready`（是否收到可信链接）、`auth_browser_result`（`unknown | success | failed`，启动成功不代表用户确认）和 `auth_stop_source`（`connector` 非零退出或信号、`cancel` 本地取消、`url_deadline` 等待链接超时、`login_deadline` 整体超时、`local` 本地校验或其他终态）。
+  - 仅 `network_error` 有依据时附加 `auth_network_phase`（`create | poll`）与 `auth_network_reason`（`dns | refused | unreachable | timeout | tls | reset`）。未识别的原因省略，连接器的网络分类本身不能证明底层原因。
 - **`work_created`**
   - 首页提交（含配置供应商后继续）可附带经 UUID 校验的 `draft_id`，不写入项目文件。
   - 从首页 Seedance 2.6 动态横幅创建项目时记录 `source='seedance_banner'` 并附带经 UUID 校验的 `entry_id`（不写入项目文件、不占用 `template_id`），用于将 `home_banner.seedance_banner` → `home_banner.launch_seedance_banner` → `work_created` → 下游同 `work_id` 的生成与付费事件完整串联；非白名单 `source` 回退为 `'blank'`。
   - `work_id` 为必填的匿名化项目 ID。从 0.1.5 起，用 Prism 模板 ZIP 新建项目时，每次分配独立的 `proj-<UUID>`，经 `toTrackingWorkId` 得到 `work_<16hex>`。按模板聚合用 `template_id`。在已有项目中添加模板画布沿用目标项目的 `work_id`。普通 ZIP 导入规则和已有项目 ID 不变，历史碰撞不回填。
-  - `source`: `'blank' | 'home_prompt' | 'template' | 'link_folder' | 'import_zip' | 'remake' | 'adapt' | 'seedance_banner'`（必填；含项目模板、画布模板 `/canvases/from-template`、翻拍 Remake、短剧改编 Adapt 与首页 Seedance 横幅直达）
+  - `source`: `'blank' | 'home_prompt' | 'template' | 'link_folder' | 'import_zip' | 'remake' | 'adapt' | 'seedance_banner'`（必填，含项目模板、画布模板 `/canvases/from-template` 与首页 Seedance 横幅直达。当前短剧改编上报 `adapt`，`remake` 仅用于兼容历史翻拍数据。）
   - `caller`: `'ui' | 'agent' | 'external_mcp'`（必填）
   - `project_kind`: `string`（可选）；`template_id`: `string`（可选，官方原值 / 自建 `'custom'`）；`aspect_ratio`: `string`（可选）
 - **生成和导出的采样与节流**。每个服务端或 MCP 跟踪实例对 `generation_started` 和 `export_started` 分别计数。每个 60 秒窗口前 60 次全报，之后每 10 次取 1 次，每类最多 120 条。拒绝采集的请求不计入窗口。终态沿用全量口径，每次执行只记录首个终态。计算开始到完成的转化率时，按执行 ID 关联已采样的开始事件和对应终态。费用汇总使用全部终态。
@@ -306,6 +309,7 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - `work_id`: 项目 ID；`chat_id` / `turn_id`: 仅 Agent 触发时附带
   - `node_type`: `'text' | 'script' | 'director' | 'image' | 'video' | 'audio' | 'editor' | 'stage3d'`
   - 以下字段仅终态上报。`task_id` 为最后一次接受的 OpenDesign 媒体任务 ID（1–120 位英数字、下划线、连字符），`task_id_source=platform`。无合法上游 ID 时用本次 `generation_id`，`task_id_source=local`。不上传自定义接口返回的预测 ID。
+  - 仅 `billing_route=local` 且已识别引擎时记录 `local_engine`（`h3c`、`h3-ncnn`、`comfyui`、`freevideo`、`sglang`、`tela`）。预检也能识别引擎，该字段不代表已启动进程。仅本地 `outcome=failure` 记录 `local_failure_source`，按失败操作区分 `weights`、`executable`、`input`、`output`、`backend_route`（后端接口返回 404/405，不能据此断定缺路由）、`backend_response`、`unsupported`、`unknown`。沿用原 `error_category`。本地 HTTP 失败记录已知状态，输入和输出下载优先按资源标记。结构化错误码 `LOCAL_OUTPUT_INVALID` 归入 `output`，不匹配消息文本。新字段均不含路径、响应正文、模型名、设备标识或凭据。
   - `http_status` 为结构化 HTTP 错误码或最后观测的 OpenDesign 媒体提交/轮询或主文本生成接口（含 AtlasCloud）状态码，未观测取 0。辅助审片不覆盖生成状态，图片提交重试前取消仍保留已观测的 503。HTTP 成功不等于生成成功，业务成功率用 `outcome`。`requeue_429_count` 只累计平台视频并发 429 确认重新入队的次数，排队通知、轮询重试及直接失败不计。
   - `t1_ms` 准备与上传、`t2_ms` 等待视频并发位、`t3_ms` 媒体提交、`t4_ms` 生成与轮询、`t5_ms` 结果下载与保存。使用单调时钟，各阶段多次进入累加，未进入记 0。无法拆分的直接调用计入 T4。五项取整之和为 `duration_ms`，终点为本次业务终态。
   - `model`: 归一化模型 ID（自定义供应商归一 `'custom_model'`，Sculta 固定 `'sculta-3d'`）；`model_provider`: 白名单供应商 ID（自定义 ID 按已解析的类型归类，`local-video` 记为 `local-minimax-h3`，`opendesign-account`、`openai-compatible` 等白名单类型沿用类型名，未知类型记为 `custom_byok`。Sculta 为 `'sculta'`）
@@ -326,6 +330,7 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - 覆盖完整 `POST .../stitch`（含 pre-stitch 校验失败）、`POST .../export`、Remake 成片拼接与自动补拍重拼，以及 MCP 导出/合成。
   - `duration_ms`: 整数毫秒；`outcome`: `'success' | 'failure' | 'cancelled'`；`clip_count` / `has_subtitles`（仅 `video_stitch`）；`error_category`: 仅非 `success` 时上报
 - **`turn_finished`**
+  - 仅 `agent_id=dsh` 且 `outcome=failure` 时按内部错误代码附加 `dsh_stage` / `dsh_reason`。允许的组合为 `discovery` → `cli_unavailable`，`config` → `missing_provider | config_error`，`launch` → `launch_error`，`exit` → `missing_credential | terminal_error | reported_error | nonzero_exit | empty_output | timeout`。未知错误省略两字段，保留 `error_category`。不推断登录状态，不发送 CLI 输出、配置、路径或标识。
   - 异步 `/turn`、阻塞式 `/messages` 与队列排空使用同一计数规则；预检拒绝、入队与 `steer` 追加不另计。
   - 仅在内存中保留提交时已校验的 `trackingContext` 与账号归因，不落盘、不进 SSE；服务重启后失去归因的队列任务不补报。
   - `work_id` / `chat_id` / `turn_id`: 关联键；`agent_id`（内建 ID 或 `'custom'`）；`agent_mode`: `'auto' | 'plan' | 'canvas-only'`
@@ -344,11 +349,19 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - `work_id` 优先取绑定项目，其次取工具参数或创建结果，按项目规则匿名化。仅默认使用当前项目的 3D 工具继承会话选择。`chat_id` 和 `turn_id` 只读 Studio TurnGuard。无对应上下文时三者各自取 `none`，不参与关联。
   - `client_app` 取 HTTP 会话或 stdio 连接初始化的 `clientInfo.name`。仅允许 `claude-code | claude-desktop | claude | codex | cursor | opencode | antigravity | workbuddy | windsurf | vscode | trae | kiro | dsh | hermes`，含 `codex-mcp-client`、`claude-ai`、`Visual Studio Code` 别名。未知名称记 `other`，缺省记 `none`。无效工具名记 `unknown`。
   - `tool_name`: `opentv_*` MCP 工具名；`transport`: `'http' | 'stdio'`；`duration_ms`: 整数毫秒；`outcome`: `'success' | 'failure'`；`error_category`: 仅失败时上报。
+  - 外部 HTTP / stdio 的 `opentv_run_node` 和 `opentv_import_asset` 在公共工具层每次调用结束时记录一次，排除 Studio 轮次及协议层提前拒绝。`mcp_attempts` 为 0（未进入处理函数）或 1（已进入），不统计供应商尝试。`mcp_keyed` 仅表示是否有非空幂等键，导入固定为 false，不记录键值。
+  - `mcp_retry_action` 取 `none`（成功）、`fix_input`（参数校验失败）、`refresh_canvas`（版本冲突）、`cancelled`（取消后失败）、`retry_later`（派发前 EBUSY）或 `check_state`（其他失败）。只有 retry_later 允许调用方稍后重试。取消与断线均不能证明上游未扣费，重新操作前请核对任务与素材。外部 run_node 的执行器终态为取消时（包括停服、客户端断开），generation_finished 保留 cancelled，tool_call_finished 保留 failure，两者 error_category 统一为 cancelled，工具动作也为 cancelled。单纯提供方超时、结果未明仍为 check_state。
   - Studio 托管 CLI Agent 通过 `POST /mcp?turn=...` 调用时复用发起轮次 `surface`；进程内 Pi Agent 调用通过 `skipToolCallTracking` 跳过，不与 `turn_finished` 混计。
 
 #### Agent 与 MCP 连接结果
 
-`agent_connect_finished` 每次操作记录一次 `action=inspect / mcp_check / mcp_setup / mcp_sync / auto_connect`、`outcome=success / failure` 和整数毫秒 `duration_ms`，失败另记有界 `error_category`，返回失败且未抛出异常时记为 `unknown`。检测成功指已安装、无发现错误且未明确缺少认证。检查须所选传输均通过，配置如有验证则计入验证结果。跳过预演、无实际连接的自动扫描和未执行的同步。启动自动连接使用 server，用户请求沿用请求上下文和 DNT。不传 Agent 名称、宿主、端点、配置或输出。
+`agent_connect_finished` 每次操作记录一次 `action=inspect / mcp_check / mcp_setup / mcp_sync / auto_connect`、`outcome=success / failure` 和整数毫秒 `duration_ms`，失败另记有界 `error_category`，检查、配置、同步返回失败且未抛出异常时记为 `unknown`。检测成功指已检测到安装、无发现错误且未明确缺少认证。检查须所选传输均通过，配置如有验证则计入验证结果。跳过预演、无实际连接的自动扫描和未执行的同步。启动自动连接使用 server，用户请求沿用请求上下文和 DNT。不传 Agent 名称、宿主、端点、配置或输出。
+
+只有 `inspect` 和 `auto_connect` 失败时附带闭集 `connection_reason`。旧版本缺失该字段时不可反推原因。
+
+- `inspect` 按请求计数。调用方取消记 `cancelled`（类别同名），不改变其他共享探测者的结果。未解析到可执行文件记 `not_detected`（`not_found`），可能未安装或不在可搜索路径。发现报错或状态 failed 记 `discovery_failed`（`runtime`），明确需要认证记 `auth_missing`（`auth`）。未知认证本身不构成失败。分析探测故障时单列未检测到、需认证和取消，原始失败仍保留。
+- `auto_connect` 按启动批次计数。存在失败且本次有新连接记 `partial_failure`，仅有失败和可能的跳过记 `host_failed`，两者类别均为 `runtime`。无成功也无失败的扫描不计。
+- 两者抛出的异常记 `exception`，类别沿用统一分类器，已取消的检测请求优先记取消。
 
 ### 4.6 桌面更新
 
@@ -360,12 +373,12 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
 | --- | --- |
 | `desktop_update_check_started`、`desktop_update_check_finished` | 两者都带 `trigger`，取首次发起的 `startup`、`scheduled`（每四小时随机浮动 ±15 分钟与唤醒复查）或 `manual`。并发加入同一次检查只计一次。`metadata_only=true` 表示仅检查元数据，包括已有就绪版本时的定时复查、便携版和 AppImage。手动操作也复查就绪版本。安装前的安全复查不独立上报。结束时带整数毫秒 `duration_ms`（检查开始到元数据返回或失败）及 `outcome=current / available / failure`，发现新版后下载失败不改变检查结果。 |
 | `desktop_update_download_started` | 仅自动下载路径在发现新版后记录一次，含校验缓存包，不含已有就绪包的元数据复检。 |
-| `desktop_update_download_finished` | `outcome=success / failure`、整数毫秒 `duration_ms`、布尔值 `differential`。根据 electron-updater 6.8 的差分与回退日志前缀在本地判断，回退全量或未观察到差分时为 `false`。`transferred_bytes` 和 `total_bytes` 是最后一次下载进度回调的已传输字节及计划传输字节（差分时为增量，回退时为全量），无进度回调则不传。全量下载收到 HTTP 4xx 或 5xx 时，`error_category` 记为 `network`，不采集下载地址、响应文本或状态码。macOS 下载完成指 ZIP 摘要已校验，Squirrel 验签延至安装前。复用已暂存版本或交给浏览器下载不计。 |
+| `desktop_update_download_finished` | `outcome=success / failure`、整数毫秒 `duration_ms`、布尔值 `differential`。根据 electron-updater 6.8 的差分与回退日志前缀在本地判断，回退全量或未观察到差分时为 `false`。`transferred_bytes` 和 `total_bytes` 是最后一次下载进度回调的已传输字节及计划传输字节（差分时为增量，回退时为全量），无进度回调则不传。download_mode 取 unobserved（无信号）、no_cache（Mac 缺旧 ZIP）、delta（差分）、fallback（差分回退）。失败时 download_failure 仅取 connection、timeout、http_4xx、http_5xx、cancelled、other，描述末次失败。download_retry 标识本次下载由延迟自动复查触发。普通后台下载遇到明确的瞬时连接错误、超时或 HTTP 5xx 时，30 秒后至多复查一次，原失败仍保留。全量下载收到 HTTP 4xx 或 5xx 时，`error_category` 记为 `network`，不采集下载地址、响应文本或状态码。macOS 下载完成指 ZIP 摘要已校验，Squirrel 验签延至安装前。复用已暂存版本或交给浏览器下载不计。 |
 | `element_viewed`、`element_clicked` | `area=desktop_update`、`element=prompt`、`ui_tier=utility`、`page=other`、`prompt_kind=restart / release / notification / banner / settings`。静音通知以系统 `show` 为曝光，通知本体和操作按钮点击合计一次 `restart_install`。`banner` 是主窗口里的「新版本已就绪」常驻卡片：更新下载并校验完成且没有最低版本强制升级时显示，与系统通知是否弹出无关。每段可见期（就绪后首次显示、稍后到期再现、换版本或下次启动）只记一次曝光，渲染进程重载或重开窗口不重复计；点击记 `restart_install` 或 `later`，`later` 让本版本卡片隐藏 24 小时或到下次启动，到期由定时器、Mac 唤醒或窗口重新获得焦点触发再现。同一版本累计最多曝光 3 次，达到上限并收起后只保留可展开的小标记，不重复计曝光（跨启动计数，用户数据目录的 `update-reminders.json` 只记版本号和次数），设置里也保留状态和重启按钮。`settings` 是设置「关于」里的重启按钮，只记点击不记曝光。两者都由 Electron 主进程经更新埋点上报，受同一遥测同意控制；点击重启后按正常的 `install_started` 流程计安装，有任务运行而被拒绝时没有后续安装事件。点击的 `option_value` 为 `restart_install / later / open_download / skip_version`，仅打开下载页时 `nav_target=external`，其余为 `none`。 |
 | `desktop_update_prompt_failed` | `outcome=failure`、`prompt_kind`、`action=show / open / skip`。打开下载页失败仍保留用户的点击意图。`prompt_kind=notification` 时 `error_category` 只取有界类别：`notification_disabled`（Windows 设置或应用能力阻止通知 0x803E0111 / 0x803E0112 / 0x803E0114，macOS 未授权通知）、`platform_unavailable`（通知平台不可用 0x803E0105 或权限不足 0x803E0208）、`dropped`（未展示即被丢弃 0x803E0207），其余为 `other`；不上报 Electron 返回的原文。通知失败或系统不支持通知时，应用内就绪卡片照常显示。 |
 | `desktop_update_install_skipped` | `reason=location / offline / withdrawn`。位置不符合且有可用更新时才记 location 跳过。macOS 预检和检查事件携带有界 `install_location=applications / volume / translocated / outside / read_only`，无本地路径。退出复检离线或 3 秒超时只跳过安装。立即重启时仍按原口径上报复检错误。Windows 启动补装附 `install_mode=startup`，复用 `offline`（复查离线或 3 秒超时）和 `withdrawn`（撤回、替换或灰度未命中），另有 `not_newer`（版本不高）、`elevation`（需提权或无法确认按用户安装）、`launch_args`（打开参数或复查期间收到激活请求）、`already_attempted`（该版本已尝试）、`policy`（紧急控制、最低版本或策略不可用）、`verification`（缓存、清单或签名校验失败）、`busy`（无法确认服务空闲）、`storage`（无法写入防循环标记）。不发送路径、参数、签名或错误原文。 |
 | `desktop_update_install_started` | 同进程内成功下载后再安装时附 `time_since_download_ms`（单调时钟整数毫秒，含缓存命中后的等待时间）。停止本机服务后，按首个已就绪版本记录 `install_mode=quit / restart / startup`（正常退出 / 立即重启 / Windows 冷启动补装）。用户数据目录的 `pending-update.json` 记录目标版本、方式、来源版本、开始时间和必要的补报状态。安装前复查不通过时取消安装。三种方式均在停止服务前排空一次。启动补装只复查已有缓存，不重复计检查和下载。停服失败不记开始，成功后将开始事件和下载等待时间写入固定用户目录，下一进程按原 ID 依次补报开始和结果。没有标记时不补报。开始和完成事件各自持久化随机 UUID，重试沿用相同的 SDK 事件 ID，采集端可按 ID 去重。 |
-| `desktop_update_install_finished` | `install_mode`、`outcome=success / failure`。附 `from_version` 和从安装开始到首启或报错的 `duration_ms`（含用户等待时间，时钟回拨按零计）。旧标记无来源时记 unknown，缺时间则不传耗时。下次启动消费标记并立即排空，运行版本匹配才记成功。首次启动先原子写入独立的 `pending-update-results.json`，保留最近 8 次首次观察结果和时间供补报。每个结果最多在 3 次启动中尝试，超过上限后丢弃并记日志。确认排空或撤回授权后删除，不覆盖新安装标记。两个有效版本不符且无已知错误时记 `failure / not_applied`，无法区分安装器失败、取消和手动换版。已知错误优先，授权撤回或标记非法时丢弃。立即重启时，联网复核失败、Squirrel 验签失败或停止服务失败直接记录失败。停服后发生的安装错误沿用原 ID 记入标记，下次启动补报。安装前复核报错可以没有对应的 `install_started`，撤回或替换安装包不算安装失败。停服后补发的安装开始和已知错误使用原进程会话，首启观察的结果保留首次观察时的会话。旧标记缺少会话或 UUID 无效时仍保留失败事实，`identity.session_id` 为 null，省略 `context.custom.tracert_session_id`。未确认的安装没有终态。启动补装后仍是旧版且无已知错误时沿用 `not_applied`。用户目录下独立的空文件 `startup-install-<版本>` 保证每个目标版本最多补装一次，关闭遥测时仍生效，不用于上报。 |
+| `desktop_update_install_finished` | `install_mode`、`outcome=success / failure`。附 `from_version` 和从安装开始到首启或报错的 `duration_ms`（含用户等待时间，时钟回拨按零计）。旧标记无来源时记 unknown，缺时间则不传耗时。下次启动消费标记并立即排空，运行版本匹配才记成功。首次启动先原子写入独立的 `pending-update-results.json`，保留最近 8 次首次观察结果和时间供补报。每个结果最多在 3 次启动中尝试，超过上限后丢弃并记日志。确认排空或撤回授权后删除，不覆盖新安装标记。仅完成事件附带白名单字段 `install_evidence`。命中目标为 `target_version`，明确报错为 `reported_error`（仅安装环节收到 EBUSY 或 ERROR_SHARING_VIOLATION 才记 `error_category=file_busy`）。版本不匹配时，仍运行来源版本为 `source_version`，运行其他版本为 `other_version`，缺少来源为 `unknown_source`。等待退出或尚未首启且无明确错误时不推断结果。两个有效版本不符且无已知错误时记 `failure / not_applied`，无法区分安装器失败、取消和手动换版。已知错误优先，授权撤回或标记非法时丢弃。立即重启时，联网复核失败、Squirrel 验签失败或停止服务失败直接记录失败。停服后发生的安装错误沿用原 ID 记入标记，下次启动补报。安装前复核报错可以没有对应的 `install_started`，撤回或替换安装包不算安装失败。停服后补发的安装开始和已知错误使用原进程会话，首启观察的结果保留首次观察时的会话。旧标记缺少会话或 UUID 无效时仍保留失败事实，`identity.session_id` 为 null，省略 `context.custom.tracert_session_id`。未确认的安装没有终态。启动补装后仍是旧版且无已知错误时沿用 `not_applied`。用户目录下独立的空文件 `startup-install-<版本>` 保证每个目标版本最多补装一次，关闭遥测时仍生效，不用于上报。 |
 
 ### 4.7 桌面启动与会话健康
 
@@ -376,8 +389,14 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
 - `launch_type=warm` 仅记录成功唤起（`outcome=success`）。macOS 关闭最后一个窗口后从 Dock 重开，等新窗口显示且工作区加载成功。已有窗口在后台、隐藏或最小化时，应用激活、`opendesign-tv://` 深链或第二实例转交等外部请求使主窗口重新获得焦点，计一次。一次唤起中的恢复、聚焦、导航合计一次。普通切换焦点、前台内导航、启动时随进程传入的链接不额外计数。热启动沿用原 `identity.session_id`，不创建会话、不重复发送 `desktop_startup` 或 `desktop_session_ended`，不带冷启动耗时和首帧数据。
 - `startup_type=cold / warm` 保留 4.8 的配置判定，始终反映进程启动前 Chromium Preferences 是否存在。冷启动成功时另附 `home_interactive_ms`，沿用字段名表示首页或直达画布首次可交互的近似值。窗口启动耗时和运行状态在加载、显示时确定，仅发送等待首帧，最多等 10 秒。超时、观察失败、关闭、崩溃或首次热唤起时先报已有结果，缺失值不填 0，不因晚到首帧重报。等待首帧时若主进程意外退出，下次同渠道启动按原会话补报成功及已到达节点耗时。旧版中断记录可能没有 `startup_type`。
 - 启动异常记 `outcome=failure`、`failure_stage=electron / sidecar / window`、`classifyTrackingError` 分类的 `error_category` 和已到达节点耗时，退出前最多排空 1 秒。若进程消失且只留下启动阶段，下次启动补记 `error_category=interrupted`，不推测耗时。用户确认退出或关闭尚在加载的窗口后取消启动记录，不算失败。选择「留下」则继续记录启动结果。启动失败不再计入运行期会话。
+- 仅当本次 `desktop_launch_finished` 为 `cold`、`failure`、`failure_stage=sidecar` 且有明确首因时，附加以下字段。原 `error_category` 仍按原始异常分类。主动取消仍沿用取消逻辑，不新增事件。补报和其他阶段不推断字段。
+  - `sidecar_failure` 为入口缺失 `entry`、端口探测异常 `port`、进程创建失败 `spawn`、就绪前退出 `exit`、IPC 断连 `disconnect`、就绪地址不匹配 `origin`、超时 `timeout`、启动取消异常 `cancelled` 或已创建进程的通信错误 `ipc`。取首次失败，断连可能先于退出。
+  - `sidecar_errno` 仅记录系统错误码 `ENOENT/EACCES/EPERM/EADDRINUSE/EADDRNOTAVAIL/EMFILE/ENFILE/ENOMEM/EAGAIN/other`。退出或断连前收到的 `startup_failed` 可提供此码，例如绑定失败。两端均按白名单过滤。
+  - `sidecar_exit` 在确认子进程退出时记录 `zero/nonzero/SIGKILL/SIGTERM/SIGABRT/SIGSEGV/other`。即使先断连也保留后续退出事实。
+  - `sidecar_stop_action=none/shutdown/term/kill` 分别表示未清理、尝试 IPC 关闭、尝试 SIGTERM、尝试强杀，取最后一次父进程动作。失败后的清理有结果时单列 `sidecar_cleanup=clean/forced/abnormal/unconfirmed`。`forced` 要求强杀请求提交成功且已确认进程退出。提交或退出未获确认时记 `unconfirmed`。不能从信号推断来源，也不能从提交成功推断退出原因。清理不改首因。不传具体端口、地址、异常文本、凭据、路径或进程标识。
 - `desktop_session_ended` 在下次同渠道启动时回报已成功启动的上一会话。按事件属性 `current_version`、`arch` 和原 `identity.session_id` 归属，采集时的 `context.app_version` 可能已升级。接受三段数字版本及其 `-test.N` 后缀（N 为 1–9 位数字），可带前缀 `v`。版本无法解析时，当次启动记为 `unknown`，下次启动丢弃无法归属版本的记录。主窗口渲染器 `crashed` / `oom` 或未正常退出且期间发现新 Crashpad `.dmp` 记 `status=crashed`。正常退出、系统关机或注销沿用 `status=exited`。无崩溃证据的非正常退出记 `abnormal`，单独观察。只检查文件时间，不读内容、不传文件名或路径。检查本地 Crashpad 目录及当前渠道独立的上传目录。Crashpad 启动失败或转储已清理时，主进程崩溃可能落入 `abnormal`。
   - 例如，`0.1.3-test.27` 启动成功后渲染器崩溃，升级到 `0.1.4-test.1` 再启动时，补报的 `desktop_session_ended` 仍取 `current_version=0.1.3-test.27` 和原启动会话 ID，`status=crashed`。
+  - `end_reason` 仅取固定枚举。正常结束按首次确认事件记为 `app_quit`、`windows_session_end`（Windows 任一存活窗口确认系统会话结束）或 `power_shutdown`（macOS/Linux），旧记录或原因无效时为 `unknown`。关机询问、取消、休眠、唤醒及更新请求均不确认退出。退出过程中，仍关联主窗口的渲染器在确认结束前发生崩溃或内存不足时，保留证据且不重载窗口。正常销毁、退出中的 killed 和主动强制重载不算崩溃。确认结束后到达的故障保留独立诊断，不改写会话。渲染器崩溃证据优先，按最近一次记 `renderer_crash` 或 `renderer_oom`，旧记录或原因无效时为 `renderer_unknown`。遗留 running 标记有转储记 `crash_dump`，否则记 `unclean`，无法区分强杀、断电和无转储崩溃。
   - `session_duration_ms` 为上次会话的非负整数毫秒数。正常结束用进程运行时长，渲染器崩溃后未退出时用最后记录的崩溃时长，只有转储时用会话内最后一次转储修改时间估算。旧记录或异常中断无法确定时为 `null`，不把两次启动之间的停机时间算入。
   - `process_role` 取 `main`（正常退出）、`renderer`（主窗口渲染器崩溃或内存不足）、`unknown`（只有转储或异常中断）。不从转储文件名推断进程。
   - `incident_id` 为上次启动生成的随机诊断编号，与该次 Sentry 事件的同名标签一致。旧记录缺少编号或格式不合法时省略，不补用本次启动的编号。

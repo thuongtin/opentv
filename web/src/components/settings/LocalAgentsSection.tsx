@@ -21,6 +21,7 @@ import { useAppStore } from '../../store/useAppStore';
 import type { AgentModelsStatus } from '@shared/agent-models';
 import { AgentAvatar, ModelAvatar, ProviderAvatar } from '../common/BrandIcons';
 import { getLocalAgentProbeCopy } from '../../i18n/local-agents';
+import { LocalAgentAuthPill } from './LocalAgentAuthPill';
 import { AgentModelsPanel } from './AgentModelsPanel';
 
 export function LocalAgentsSection() {
@@ -538,20 +539,7 @@ export function LocalAgentsSection() {
                 <div className="otv-sc-card-pad">
                   <div className="otv-sc-section-bar">
                     <span className="otv-sc-card-title">{probeCopy.signInTitle}</span>
-                    <span
-                      data-testid="local-agent-auth-pill"
-                      className={
-                        activeProbeState === 'ready'
-                          ? 'otv-sc-pill otv-sc-pill--success'
-                          : activeProbeState === 'auth_required'
-                            ? 'otv-sc-pill otv-sc-pill--warning'
-                            : activeProbeState === 'failed'
-                              ? 'otv-sc-pill otv-sc-pill--danger'
-                              : 'otv-sc-pill'
-                      }
-                    >
-                      {probeCopy.authStatusLabel[activeProbeState]}
-                    </span>
+                    <LocalAgentAuthPill agent={activeAgent} copy={probeCopy} inspecting={inspecting} />
                   </div>
                   <div className="otv-sc-row-desc">
                     {activeProbeState === 'failed' && activeAgent.discoveryError

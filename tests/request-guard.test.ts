@@ -30,7 +30,7 @@ test('both API prefixes and separately mounted routes reject foreign writes befo
   for (const [method, route] of [
     ['POST', '/api/agents/custom'], ['POST', '/api/projects'], ['PUT', '/api/opentv/projects/p'],
     ['PATCH', '/api/settings'], ['DELETE', '/api/projects/p'],
-    ['POST', '/api/billing/recharge'], ['POST', '/api/remake/sessions'],
+    ['POST', '/api/billing/recharge'], ['POST', '/api/remake/adapt/analyze'],
     ['POST', '/api/skills/import'], ['POST', '/api/agent-models/restore'],
     ['POST', '/api/projects/import'], ['PUT', '/api/projects/p/assets/recovery'],
     ['POST', '/api/opentv/skills/sync'], ['POST', '/api/projects/p/assets'],
@@ -274,4 +274,46 @@ test('local H3 stop accepts an empty POST while retaining origin and body restri
   assert.equal((await stop({ headers: json })).status, 200);
   assert.equal((await stop({ headers: { origin: foreign } })).status, 403);
   assert.equal((await stop({ body: new Uint8Array([1]) })).status, 415);
+});
+
+test('billing routes return billing-specific 403/415 codes with Cache-Control: no-store through full server guard', async t => {
+  const { url } = await fixture(t);
+
+  // Cross-origin and cross-site writes on /api/billing/recharge return cross_origin_forbidden + no-store
+  for (const extra of [{ origin: foreign }, { 'sec-fetch-site': 'cross-site' }] as Record<string, string>[]) {
+    const res = await fetch(url + '/api/billing/recharge', {
+      method: 'POST',
+      headers: { ...json, ...extra },
+      body: JSON.stringify({ workspaceId: 'A', amountUsd: 20 }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await res.json(), { error: 'cross_origin_forbidden' });
+  }
+
+  // Non-JSON Content-Type on /api/billing/recharge returns unsupported_media_type + no-store
+  const badType = await fetch(url + '/api/billing/recharge', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: JSON.stringify({ workspaceId: 'A', amountUsd: 20 }),
+  });
+  assert.equal(badType.status, 415);
+  assert.equal(badType.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await badType.json(), { error: 'unsupported_media_type' });
+
+  // Non-billing routes keep original guard error messages unchanged
+  const nonBilling403 = await fetch(url + '/api/projects', {
+    method: 'POST',
+    headers: { ...json, origin: foreign },
+    body: '{}',
+  });
+  assert.equal(nonBilling403.status, 403);
+  assert.deepEqual(await nonBilling403.json(), { error: 'Forbidden request source' });
+  const nonBilling415 = await fetch(url + '/api/projects', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: '{}',
+  });
+  assert.equal(nonBilling415.status, 415);
+  assert.deepEqual(await nonBilling415.json(), { error: 'Unsupported Content-Type' });
 });

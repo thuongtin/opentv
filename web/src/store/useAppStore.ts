@@ -98,7 +98,7 @@ import type {
   WorkflowJob,
   WorkflowTemplate,
 } from '@shared/types';
-import { safeRechargeUrl, type LinkBilling } from '@shared/link-billing';
+import type { LinkBilling } from '@shared/link-billing';
 import { pricingPageAreas, type OpenPricingPage } from '../tracking/pricing';
 import { api, ApiError, JobCancelledError, observeJobs, type AgentTurnInput, type HealthResponse, type McpConfigResponse } from '../api/client';
 import { matchLanguage, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
@@ -119,10 +119,10 @@ import type { CanvasInputMode, CanvasScrollbarMode } from '../utils/canvasInput'
 import { isHostChromeMode } from '../utils/hostChrome';
 import { clearUploadPreviewUrl } from '../utils/uploadPreviewCache';
 import { sanitizeUserErrorMessage } from '@shared/media-limit';
+import { linkBilling, parseLinkBilling } from '../utils/linkBilling';
 import type { ProviderSetupPendingAction } from '../components/modals/ProviderSetupModal';
 import type { WorkflowErrors } from './runPreflight';
 import type { WorkflowActionContext } from './workflowActions';
-
 export type { ThemeMode };
 export type { HomeTab, ViewMode };
 export type SettingsSection =
@@ -139,7 +139,6 @@ export type SettingsSection =
   | 'privacy'
   | 'help'
   | 'about';
-
 export function normalizeSettingsSection(section?: string): SettingsSection {
   switch (section) {
     case 'account':
@@ -228,21 +227,7 @@ export interface ToastItem {
   billing?: LinkBilling;
 }
 
-function parseLinkBilling(raw: unknown): LinkBilling | undefined {
-  if (!raw || typeof raw !== 'object') return;
-  const billing = raw as Partial<LinkBilling>;
-  if (billing.code !== 'insufficient_balance' && billing.code !== 'tier_limit_exceeded') return;
-  return {
-    code: billing.code,
-    ...(typeof billing.resetAt === 'string' && billing.resetAt ? { resetAt: billing.resetAt } : {}),
-    rechargeUrl: safeRechargeUrl(billing.rechargeUrl),
-  };
-}
-
-export function linkBilling(error: unknown): LinkBilling | undefined {
-  if (!(error instanceof ApiError)) return;
-  return parseLinkBilling((error.body as { billing?: unknown } | undefined)?.billing);
-}
+export { linkBilling };
 
 export function showsBillingCard(state: AppState, projectId: string, sessionId: string): boolean {
   if (state.route !== 'workspace' || state.activeProjectId !== projectId || !state.activeCanvasId
@@ -2807,7 +2792,7 @@ function createAppStore(
     set((state) => ({
       canvases: {
         ...state.canvases,
-        [key]: { ...current, nodes: nextNodes, edges: nextEdges, updatedAt: nowIso },
+        [key]: { ...current, nodes: nextNodes, edges: nextEdges, updatedAt: persist ? nowIso : current.updatedAt },
       },
       ...(nextEdges !== current.edges
         ? { selectedEdgeIds: state.selectedEdgeIds.filter((id) => validEdgeIds.has(id)) }

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { injectPrismBootstrapIntoHtml } from '../server/projects/prism-templates.ts';
 import { readHomePlacements, remainingMs, selectPlacements } from '../web/src/api/homePlacements.ts';
+import { fetchHomePlacements } from '../web/src/api/transport.ts';
 import { pricingPageAreas } from '../web/src/tracking/pricing.ts';
 import { UI_VIEW_REGISTRY, UI_CLICK_REGISTRY } from '../shared/tracking-registry.ts';
 import { API_ENV, endpoints } from '../shared/api-environment.ts';
@@ -134,4 +136,31 @@ test('campaign modal tracking distinguishes dismissal and pricing navigation', (
   assert.equal(UI_VIEW_REGISTRY.home_campaign.modal.tier, 'core');
   assert.equal(UI_CLICK_REGISTRY.home_campaign.open_pricing.navTarget, 'pricing');
   assert.equal(UI_CLICK_REGISTRY.home_campaign.dismiss.tier, 'utility');
+});
+
+test('injectPrismBootstrapIntoHtml and fetchHomePlacements disable unsolicited browser Prism fetches under test/off modes', async t => {
+  const html = '<html lang="zh-CN"><body></body></html>';
+  assert.equal(injectPrismBootstrapIntoHtml(html, { NODE_TEST_CONTEXT: 'child-v8' }).includes('data-prism-off'), true);
+  assert.equal(injectPrismBootstrapIntoHtml(html, { OPENTV_PRISM_ENV: 'off' }).includes('data-prism-off'), true);
+  assert.equal(injectPrismBootstrapIntoHtml(html, {}, true).includes('data-prism-off'), true);
+  assert.equal(injectPrismBootstrapIntoHtml(html, { NODE_TEST_CONTEXT: 'child-v8', OPENTV_PRISM_ENV: 'prod' }).includes('data-prism-off'), false);
+  assert.equal(injectPrismBootstrapIntoHtml(html, {}).includes('data-prism-off'), false);
+
+  let fetchCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetchCalls += 1;
+    return new Response(null, { status: 404 });
+  });
+  const prevDoc = Reflect.get(globalThis, 'document');
+  t.after(() => {
+    if (prevDoc === undefined) Reflect.deleteProperty(globalThis, 'document');
+    else Reflect.set(globalThis, 'document', prevDoc);
+  });
+  Reflect.set(globalThis, 'document', { documentElement: { dataset: { prismOff: '' } } });
+  assert.equal(await fetchHomePlacements('zh-CN', new AbortController().signal), undefined);
+  assert.equal(fetchCalls, 0);
+
+  Reflect.set(globalThis, 'document', { documentElement: { dataset: {} } });
+  assert.equal(await fetchHomePlacements('zh-CN', new AbortController().signal), undefined);
+  assert.equal(fetchCalls, 1);
 });

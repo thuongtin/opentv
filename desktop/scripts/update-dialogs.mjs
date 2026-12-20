@@ -6,7 +6,26 @@ import { nativeStrings } from '../src/i18n.ts';
 
 const strings = nativeStrings['en-US'];
 
-export function testUpdateDialogs({ readyFixture, requiredOffer, tick }) {
+export function testUpdateDialogs({ readyFixture, requiredOffer, readyOffer, tick }) {
+  test('a disabled notification cannot restart the app through a stale activation', async t => {
+    for (const platform of ['win32', 'darwin']) {
+      const f = await readyFixture(t, platform, 'failed', { notificationError: 'not allowed' });
+      f.result.resolve(readyOffer);
+      await f.updates.check('startup');
+      await tick();
+      f.toast.emit('click');
+      f.toast.emit('action');
+      if (platform === 'win32') f.activate({ type: 'click', arguments: f.toast.toastXml.match(/launch="([^"]+)"/)[1] });
+      await tick();
+      assert.ok(!f.actions.includes('restart'));
+      assert.equal(f.reports.filter(e => e.error_category === 'notification_disabled').length, 1);
+      await f.bridge.updateReadyAction('restart', '0.1.1', 'settings');
+      await tick();
+      assert.deepEqual(f.actions.slice(-3), ['save', 'stop', 'restart']);
+    }
+  });
+
+
   test('required dialog load failure shows a staged banner and retries after 30 seconds', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let attempts = 0;

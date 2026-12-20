@@ -61,6 +61,15 @@ export function stopChild(child: ChildProcess): Promise<void> {
   return stopped;
 }
 
+// A descendant may hold a pipe after its parent exits. Close our ends on
+// cancellation. Wait for the child exit and tree killer, independent of EOF.
+export function stopAndCloseChild(child: ChildProcess) {
+  const stopping = stopChild(child);
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+  return stopping;
+}
+
 export function currentRegistrySignal() {
   return owners.getStore()?.shutdown.signal;
 }

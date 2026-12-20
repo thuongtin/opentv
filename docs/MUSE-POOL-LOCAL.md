@@ -192,6 +192,7 @@ into:
 | File | What muse-pool adds there |
 | --- | --- |
 | `server/providers/store.ts` | the `muse-pool` preset, its 3 models and the readiness check |
+| `server/providers/provider-support.ts` | text support for the muse-pool engine and `localMediaBaseUrl()` |
 | `server/providers/local-video.ts`, `local-video-models.ts` | routing image and video jobs to `muse-pool-media.ts` |
 | `server/agents/pi-*.ts`, `server/agents/text-target.ts`, `server/index.ts` | chat through the gateway with redirects refused |
 | `server/skills/store.ts`, `scripts/skills-catalog.ts`, `shared/skill-catalog.ts`, `skills/catalog.json` | the bundled `cinematic-video-master` skill |
@@ -217,6 +218,16 @@ curl -s http://127.0.0.1:41730/api/providers | grep -c muse-pool   # provider st
 
 Then send one short chat through `muse-pool/muse-spark` as a smoke test.
 
+### Sync log
+
+Record each sync here so the next one knows where to start
+(`git log <upstream head>..upstream/main`).
+
+| Date | Upstream head merged | Upstream release | Notes |
+| --- | --- | --- | --- |
+| 2026-12 | `a39c4275` | after v0.1.4 | initial rebase of muse-pool onto upstream |
+| 2026-12-21 | `d4b860be` | v0.1.7 (+ fixes after it) | 43 commits; conflicts in `store.ts`, `local-video.ts`, `local-video-models.ts` |
+
 ### Lessons learned
 
 - 2026-12: the fork started as a private standalone copy (not a GitHub fork),
@@ -229,3 +240,13 @@ Then send one short chat through `muse-pool/muse-spark` as a smoke test.
   `com.example.opentv`) on purpose; keep it that way.
 - The only conflict in that sync was the README line linking to this guide,
   because upstream rewrote the paragraph above it.
+- 2026-12-21 (v0.1.7): upstream moved `checkProviderSupport` out of `store.ts`
+  into `server/providers/provider-support.ts` and added a `beforeDispatch`
+  hook to local video jobs. The muse-pool text exception now lives in
+  `provider-support.ts`, the muse-pool video branch calls `beforeDispatch`
+  before sending the job, and the shared local media option types stay in
+  `local-video-models.ts`. Upstream also defaults an empty local `baseUrl` to
+  the H3 URL; `localMediaBaseUrl()` skips that for muse-pool so it keeps its
+  own gateway default.
+- `npm run verify` blocks any growth of oversized files such as `store.ts`
+  and `local-video.ts`. Put new muse-pool glue in a smaller module instead.

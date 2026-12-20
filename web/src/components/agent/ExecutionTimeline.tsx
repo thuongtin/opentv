@@ -2021,7 +2021,7 @@ export const ExecutionTimeline = React.memo<ExecutionTimelineProps>(({
                       : 'Turn Failed'}
             </strong>
             <div className="otv-recovery-msg">
-              <AgentErrorNotice error={session.turnError} />
+              <AgentErrorNotice error={session.turnError} partialAnswer={session.messages.at(-1)?.phase === 'partial_answer'} />
             </div>
             <div className="otv-recovery-actions">
               <Button

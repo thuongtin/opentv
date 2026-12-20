@@ -4,6 +4,7 @@ import { findFreePort } from '../src/sidecar-ports.ts';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test, expect, candidate } from './fixture.mjs';
+import { connectorVersion } from './connector-version.mjs';
 
 test.use({ nativeShell: true });
 
@@ -158,7 +159,7 @@ test('second launch restores the original window, imports bundles and rejects un
 test('login fails offline, local canvas still saves and retry recovers without live auth', async ({ desktop }) => {
   const { app, origin, runtime, page, ui, stop } = await desktop.start();
   const { account } = await (await page.request.get(origin + '/api/account/status?refresh=true', { headers: { 'X-OpenTV-Token': runtime.apiToken } })).json();
-  expect(account).toMatchObject({ signedIn: false, connectorInstalled: true, connectorVersion: '0.1.14' });
+  expect(account).toMatchObject({ signedIn: false, connectorInstalled: true, connectorVersion });
   if (candidate) {
     const prompt = await app.evaluateHandle(({ dialog }) => {
       const calls = [];

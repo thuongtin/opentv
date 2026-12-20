@@ -379,7 +379,7 @@ export function formatMediaInputDiagnostics(
   };
 }
 
-function validationMessage(
+export function validationMessage(
   code: NodeValidationReasonCode,
   locale: NodeValidationLocale,
 ): string {

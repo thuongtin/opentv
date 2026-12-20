@@ -143,7 +143,12 @@ export function createUpdatePrompts(host: {
         silent: true,
         ...(platform === 'darwin' ? { actions: [{ type: 'button' as const, text: t.restart }] } : {}),
       });
-      let activate = restart;
+      let invalid = false;
+      const invalidate = () => {
+        invalid = true;
+        if (windowsUpdateToast?.notification === notification) windowsUpdateToast = undefined;
+      };
+      let activate = () => { if (!invalid) restart(); };
       if (platform === 'win32') {
         // Use Windows protocol activation for both the banner and its retained
         // card. Electron generates a fresh UUID for each Notification. Only
@@ -166,11 +171,22 @@ export function createUpdatePrompts(host: {
           if (details.type === 'click' && details.arguments === launch) activate();
         });
       }
-      notification.once('show', shown);
-      notification.once('failed', (_event, error) => failed(error));
+      notification.once('show', () => { if (!invalid) shown(); });
+      notification.once('failed', (_event, error) => {
+        if (invalid) return;
+        invalidate();
+        failed(error);
+      });
       notification.once('click', activate);
       notification.once('action', activate);
-      notification.show();
+      try {
+        notification.show();
+      } catch (error) {
+        if (!invalid) {
+          invalidate();
+          throw error;
+        }
+      }
     },
     async confirmRestart(version, shown) {
       if (!canOffer(version)) return;

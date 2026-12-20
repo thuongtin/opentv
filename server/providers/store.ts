@@ -109,9 +109,17 @@ import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
+import { checkProviderSupport, localFallback, localMediaBaseUrl } from './provider-support.ts';
+import { localH3Model, routedH3Model } from './local-video-models.ts';
+import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import { DEFAULT_MUSE_POOL_URL, extractMusePoolVideoRequestExtras, musePoolLoopbackRequest, normalizeMusePoolTextBaseUrl } from './muse-pool.ts';
-import { detectLocalVideoEngine, generateLocalImage, generateLocalVideo, listLocalVideoModels, testLocalVideoConnection } from './local-video.ts';
+import {
+  detectLocalVideoEngine,
+  generateLocalImage, generateLocalVideo,
+  listLocalVideoModels,
+  testLocalVideoConnection,
+} from './local-video.ts';
 import {
   clearOpenDesignCaches, withWorkflowAccount, hasWorkflowAccount,
   generateOpenDesignAudio, generateOpenDesignImage, generateOpenDesignText, generateOpenDesignVideo,
@@ -122,7 +130,7 @@ import {
   getAgentLinkProfile as getOpenDesignAgentLinkProfile,
   getAgentSessionIdentity, getOpenDesignCacheEpoch, localCanvasDraftScope,
   listOpenDesignModelsWithWarnings, listOpenDesignTextModels,
-  logoutOpenDesign,
+  logoutOpenDesign, endpointMismatchAccountStatus,
   startLogin as startOpenDesignLogin,
   type GetAccountStatusOptions, type StartLoginOptions,
 } from './opendesign.ts';
@@ -266,6 +274,7 @@ export interface NodeModelBindingInput {
   nodeType: NodeType;
   initializeVoice?: boolean;
   previousProviderId?: string;
+  previousModel?: string;
   graphMedia?: (type: NodeType, request: MediaRequest) => ReturnType<typeof matchMedia>;
   model?: string;
   providerId?: string;
@@ -438,11 +447,12 @@ export class NoAccountModelError extends Error {
 
 export class ModelUnavailableError extends Error {
   readonly modelId: string;
-
-  constructor(modelId: string, message: string) {
+  readonly alternatives: string[];
+  constructor(modelId: string, message: string, alternatives: string[] = []) {
     super(message);
     this.name = 'ModelUnavailableError';
     this.modelId = modelId;
+    this.alternatives = alternatives;
   }
 }
 
@@ -518,6 +528,7 @@ function buildMissingWorkspaceModelError(
   return new ModelUnavailableError(
     modelId,
     `Model "${modelId}" is not available in the current OpenDesign workspace catalog${enHint}. Switch to an available model or switch workspaces. 当前 OpenDesign 工作区目录不含模型「${modelId}」，${zhHint}`,
+    picked.map(m => m.id),
   );
 }
 
@@ -737,21 +748,6 @@ async function saveOutputIfRequested(
 }
 
 const MODEL_CATALOG_CACHE_TTL_MS = 30_000;
-
-// Known incompatibilities are preflight failures. Marking a request as dispatched
-// before these checks would leave the node waiting for a job that never existed.
-function checkProviderSupport(provider: ProviderConfig, modality: ModelModality, modelId = '') {
-  const localEngine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
-  const unsupported = provider.kind === 'local-video'
-    ? modality === 'audio' || (modality === 'text' && localEngine !== 'muse-pool') || (modality === 'image' && localEngine === 'h3c')
-    : provider.kind === 'openai-compatible' && modality === 'video' && !isArkVideoModel(provider.id, provider.baseUrl ?? '', modelId);
-  if (unsupported) {
-    throw new MissingProviderCredentialsError(`Provider "${provider.id}" does not support ${modality} generation.`);
-  }
-  if (provider.kind === 'openai-compatible' && !provider.baseUrl) {
-    throw new MissingProviderCredentialsError(`Provider "${provider.id}" is missing baseUrl.`);
-  }
-}
 
 function sanitizeWorkspaceByUserMap(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -1176,10 +1172,10 @@ export class ProviderService {
 
   async getAccountStatus(refresh = false): Promise<AccountStatus> {
     const scope = await this.getOpenDesignScopeOptions();
-    const status = await getOpenDesignAccountStatus(refresh, scope).catch((error): AccountStatus => {
-      if (!(error instanceof KeychainUnavailableError)) throw error;
-      return { mode: 'byok', signedIn: false, connectorInstalled: false, checkedAt: new Date().toISOString(),
-        credentialError: error.code, error: error.message };
+    const status = await getOpenDesignAccountStatus(refresh, scope).catch(async (error): Promise<AccountStatus> => {
+      if (error instanceof KeychainUnavailableError) return { mode: 'byok', signedIn: false, connectorInstalled: false, checkedAt: new Date().toISOString(), credentialError: error.code, error: error.message };
+      const mismatch = await endpointMismatchAccountStatus(error); if (mismatch) return mismatch;
+      throw error;
     });
     const providers = await this.loadInternalProviders(true);
     const hasByokKey = providers.some(isByokProviderReady);
@@ -1658,9 +1654,14 @@ export class ProviderService {
   ): Promise<{ model: ModelDescriptor; provider: ProviderConfig }> {
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
     const requireProvider = context?.requireProvider;
+    let rawId = modelIdOrAlias?.trim() || '';
+    if (fallbackModality !== 'text' && (parseLocalCodingAgentId(rawId, explicitProviderId) ||
+        (rawId === 'sculta-3d' && (!explicitProviderId || explicitProviderId === 'sculta')) ||
+        rawId === 'local:previous-frame')) {
+      throw localFailure(new ModelUnavailableError(rawId, `Local model does not support ${fallbackModality} generation.`), 'unsupported');
+    }
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, explicitProviderId);
-    let rawId = modelIdOrAlias?.trim() || '';
     if (!rawId && (fallbackModality === 'image' || fallbackModality === 'video')) {
       const selected = providers.find(p => p.enabled && p.id === explicitProviderId);
       if (selected?.kind === 'openai-compatible') {
@@ -1673,16 +1674,22 @@ export class ProviderService {
       }
     }
     const defaultAtlasId = resolveDefaultAtlasModel(fallbackModality, context);
-    let resolvedId = rawId ? resolveModelAlias(rawId) : defaultAtlasId;
+    const localModel = routedH3Model(providers, rawId, explicitProviderId, fallbackModality);
+    if (localModel?.ownerId && !requireProvider) explicitProviderId = localModel.ownerId;
+    let resolvedId = localModel?.id ?? (rawId ? resolveModelAlias(rawId) : defaultAtlasId);
 
     // local/ is an explicit route even without a separate GUI provider choice.
-    const localOnly = resolvedId.startsWith('local/');
+    const localOnly = !!localModel || (resolvedId.startsWith('local/') && !localH3Model(rawId));
     // A confirmed billing choice is stronger than a stale provider hint on an old node.
     // Constrain discovery as well as dispatch, including explicit model prefix routes.
     const enabled = providers.filter(p => p.enabled && (!requireProvider || p.id === explicitProviderId)
       && (!localOnly || p.kind === 'local-video'));
     if (localOnly && !enabled.length) {
       throw new MissingProviderCredentialsError('Local model requires an enabled local-video provider. No fallback is authorized.');
+    }
+    if (localOnly) {
+      const selected = enabled.find(p => p.id === explicitProviderId) ?? (enabled.length === 1 ? enabled[0] : undefined);
+      if (selected) checkProviderSupport(selected, fallbackModality, resolvedId);
     }
     if (context?.requireTextModel && explicitProviderId &&
         !enabled.some(p => p.id === explicitProviderId && !providerNeedsApiKey(p))) {
@@ -1761,7 +1768,7 @@ export class ProviderService {
       ? providers.find((p) => p.id === explicitProviderId)
       : undefined;
     const requestedOpenDesign =
-      Boolean(explicitProviderId) &&
+      !localOnly && Boolean(explicitProviderId) &&
       (explicitProviderId === 'opendesign-account' ||
         pinned?.kind === 'opendesign-account' ||
         storedPinned?.kind === 'opendesign-account');
@@ -1995,12 +2002,7 @@ export class ProviderService {
             if (availableInModality.length === 0) {
               throw new NoAccountModelError(fallbackModality);
             }
-            throw buildMissingWorkspaceModelError(
-              resolvedId,
-              fallbackModality,
-              availableInModality,
-              context,
-            );
+            throw buildMissingWorkspaceModelError(resolvedId, fallbackModality, availableInModality, context);
           }
         }
         if (fallbackModality === 'video' && canonicalizeVideoMode(context?.mode) === 'video-extend') {
@@ -2063,23 +2065,10 @@ export class ProviderService {
     }
 
     if (localOnly) {
-      const provider = pickProvider('local-minimax-h3', 'local-video');
+      const provider = pinned ?? pickProvider('local-minimax-h3', 'local-video');
       if (provider) {
-        return {
-          model: {
-            id: resolvedId,
-            name: resolvedId,
-            displayName: `${resolvedId} (Local · Free)`,
-            providerId: provider.id,
-            providerKind: 'local-video',
-            modality: fallbackModality,
-            categories: ['local', 'free'],
-            costTier: 'budget-10x',
-            priceUsd: 0,
-            priceLabel: 'Local · Free',
-          },
-          provider,
-        };
+        checkProviderSupport(provider, fallbackModality, resolvedId);
+        return { model: localFallback(provider, resolvedId, fallbackModality), provider };
       }
     }
 
@@ -2383,7 +2372,9 @@ export class ProviderService {
     if (!modality) return {};
 
     let rawModel = input.model?.trim() || '';
-    const rawProviderId = input.providerId?.trim() || '';
+    const h3 = localH3Model(rawModel);
+    const retainBinding = h3 && ('previousModel' in input ? input.previousModel?.trim() === rawModel : h3.id !== rawModel);
+    const rawProviderId = input.providerId?.trim() || (retainBinding && input.previousProviderId?.trim()) || '';
     const modeLower = (input.mode ?? '').trim().toLowerCase();
     if ((rawModel || rawProviderId === 'atlascloud') && atlasUpscalerForNode(input.nodeType, input)) {
       return { model: rawModel || undefined, providerId: 'atlascloud' };
@@ -2425,7 +2416,8 @@ export class ProviderService {
       return Object.keys(filtered).length > 0 ? filtered : undefined;
     };
 
-    const media = modality !== 'text' && mediaRequest(providers, modality, rawModel, rawProviderId || undefined);
+    const localModel = routedH3Model(providers, rawModel, rawProviderId, modality);
+    const media = !localModel && modality !== 'text' && mediaRequest(providers, modality, rawModel, rawProviderId || undefined);
     if (media && input.graphMedia) {
       if (!media.model && modality === 'audio') {
         media.model = enabled.find(provider => provider.id === media.providerId)?.defaultAudioModel?.trim() ?? '';
@@ -2498,9 +2490,11 @@ export class ProviderService {
         ...(reconciledParams ? { reconciledParams } : {}),
       };
     }
-    if (rawModel.startsWith('local/')) {
-      const localProviderId = enabled.find((p) => p.kind === 'local-video')?.id || 'local-minimax-h3';
-      return { model: rawModel, providerId: localProviderId };
+    if (localModel || rawModel.startsWith('local/')) {
+      const locals = enabled.filter(p => p.kind === 'local-video');
+      const localProviderId = localModel?.ownerId ?? locals.find(p => p.id === rawProviderId)?.id ?? locals[0]?.id ?? 'local-minimax-h3';
+      // Preserve stored aliases except where the canvas needs Ref2VA's required input mode.
+      return { model: localModel?.id.endsWith('-ref2va') ? localModel.id : rawModel, providerId: localProviderId };
     }
     if (rawModel.startsWith('fal:') || rawModel.startsWith('wavespeed:')) {
       const kind = rawModel.startsWith('fal:') ? 'fal' : 'wavespeed';
@@ -2801,13 +2795,14 @@ export class ProviderService {
 
   async generateImage(req: ImageGenerationRequest): Promise<MediaGenerationResult> {
     currentGeneration()?.move('prepare');
+    req.signal?.throwIfAborted();
     const { model, provider } = await this.resolveModel(req.model, 'image', req.requiredProviderId ?? req.providerId, req.signal, {
       requireProvider: req.requiredProviderId !== undefined,
       mode: req.mode,
       hasReferenceImages: Boolean(req.referenceImages?.length),
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
-    checkProviderSupport(provider, 'image');
+    checkProviderSupport(provider, 'image', model.id);
     req = { ...req, referenceImages: withConsistencyImages(model, provider, req.referenceImages, req.consistencyImagePaths) };
     if (req.referenceImages?.length) assertImageReferenceSupport(model, provider, req.mode);
     // OpenDesign validates the catalog and uploads references before submitting a task.
@@ -2953,7 +2948,7 @@ export class ProviderService {
 
     if (provider.kind === 'local-video') {
       const res = await generateLocalImage({
-        providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, notes: provider.notes,
+        providerId: provider.id, baseUrl: localMediaBaseUrl(provider), apiKey: provider.apiKey, notes: provider.notes,
         model: model.id, prompt: req.prompt, negativePrompt: req.negativePrompt, aspectRatio: req.aspectRatio,
         resolution: req.resolution, referenceImages: req.referenceImages,
         seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined, signal: req.signal, onProgress: req.onProgress,
@@ -2971,6 +2966,7 @@ export class ProviderService {
 
   async generateVideo(req: VideoGenerationRequest): Promise<MediaGenerationResult> {
     currentGeneration()?.move('prepare');
+    req.signal?.throwIfAborted();
     const { model, provider } = await this.resolveModel(req.model, 'video', req.requiredProviderId ?? req.providerId, req.signal, {
       requireProvider: req.requiredProviderId !== undefined,
       mode: req.mode,
@@ -2986,11 +2982,14 @@ export class ProviderService {
     if (req.audio && videoMode === 'lipsync') assertLipsyncAudioSupport(model, provider);
     const referenceOnly = videoMode === 'reference-to-video';
     const engine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
+    if (engine && model.id === 'local/minimax-h3-ref2va' && !req.image && !req.referenceImages?.length) {
+      throw new NodeValidationError('Ref2VA requires a reference image.', 'video_ref_missing_image');
+    }
     const singleInput = provider.kind === 'fal' || provider.kind === 'wavespeed' || engine === 'sglang';
     if (referenceOnly && (singleInput || engine === 'comfyui' || engine === 'freevideo') && (req.referenceImages?.length ?? 0) > 1) {
       throw new Error('当前视频通道仅支持一张参考图，请移除多余图片或切换到支持多参考图的通道。');
     }
-    const image = referenceOnly && singleInput ? req.referenceImages?.[0] : req.image;
+    const image = referenceOnly && singleInput ? req.referenceImages?.[0] ?? (engine ? req.image : undefined) : req.image;
 
     if (req.image) await validateProviderMediaInput(req.image, 'image', { signal: req.signal });
     if (req.lastImage) await validateProviderMediaInput(req.lastImage, 'image', { signal: req.signal });
@@ -3016,7 +3015,7 @@ export class ProviderService {
     }
 
     if (provider.kind !== 'opendesign-account') {
-      await req.beforeDispatch?.();
+      if (provider.kind !== 'local-video') await req.beforeDispatch?.();
       await req.onQueueState?.({ status: 'running', reason: 'direct' });
     }
     if (provider.kind === 'atlascloud') {
@@ -3158,7 +3157,8 @@ export class ProviderService {
 
     if (provider.kind === 'local-video') {
       const res = await generateLocalVideo({
-        providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, notes: provider.notes,
+        beforeDispatch: req.beforeDispatch,
+        providerId: provider.id, baseUrl: localMediaBaseUrl(provider), apiKey: provider.apiKey, notes: provider.notes,
         model: model.id, mode: req.mode, prompt: req.prompt, image, lastImage: req.lastImage, referenceImages: req.referenceImages,
         ...extractMusePoolVideoRequestExtras(req), duration: req.duration, resolution: req.resolution, aspectRatio: req.aspectRatio,
         seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined, signal: req.signal, onProgress: req.onProgress,
@@ -3182,7 +3182,7 @@ export class ProviderService {
       audioTrackKind: req.audioTrackKind,
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
-    checkProviderSupport(provider, 'audio');
+    checkProviderSupport(provider, 'audio', model.id);
     if (provider.kind === 'fal' || provider.kind === 'wavespeed') {
       if (req.voice?.trim() || model.capabilities?.voiceRequired) {
         throw new ModelUnavailableError(model.id, 'Cannot verify the selected voice. 无法核实当前音色，请更换模型。');

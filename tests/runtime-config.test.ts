@@ -274,7 +274,7 @@ test('closing pricing during checkout replaces the finalized intent response wit
   const env = manageOpenDesignFixture(t, home);
   env.setEnvironment({
     HOME: home, USERPROFILE: home, AMR_HOME: home, LOCALAPPDATA: home, XDG_DATA_HOME: home,
-    OPENTV_VELA_BIN: path.join(home, 'no-vela'), OPENTV_TELEMETRY: '0',
+    OPENTV_VELA_BIN: path.join(home, 'no-vela'), OPENTV_TELEMETRY: '0', OPENTV_PRISM_ENV: 'off',
   });
   await writeFile(path.join(home, 'config.json'), JSON.stringify({
     profiles: { prod: { controlKey: 'mock-control', user: { id: 'owner' } } },
@@ -289,10 +289,15 @@ test('closing pricing during checkout replaces the finalized intent response wit
     if (pathname.endsWith('/billing/snapshot')) return Response.json({
       ...workspace, apiWallet: { enabled: true, balanceUsd: '0' }, plan: {}, permissions: { canRecharge: true },
     });
-    if (pathname.endsWith('/auth/intents')) {
+    if (pathname.endsWith('/billing/desktop-recharges') || pathname.endsWith('/auth/intents')) {
       await f.store.refresh();
       issued = true;
-      return Response.json({ intentId: 'must-not-escape' });
+      return pathname.endsWith('/auth/intents')
+        ? Response.json({ intentId: 'must-not-escape' })
+        : Response.json({
+          operation: { operationId: '11111111-2222-4333-8444-555555555555' },
+          checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_must_not_escape',
+        });
     }
     return new Response(null, { status: 404 });
   });

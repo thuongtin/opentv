@@ -233,8 +233,8 @@ test('recovery never borrows the new incident or forwards untrusted duration and
     isActive: () => true, flush: async () => null,
     capture: (_: string, props?: Record<string, unknown>) => { if (props) events.push(props); },
   };
-  for (const extra of [{}, { incidentId: 'private', durationMs: -1, process_role: 'secret' },
-    { incidentId: ['ABCD-EFGH'], durationMs: 'private' }]) {
+  for (const extra of [{}, { incidentId: 'private', durationMs: -1, process_role: 'secret', endReason: '/private/path' },
+    { incidentId: ['ABCD-EFGH'], durationMs: 'private', endReason: 'renderer_oom' }]) {
     writeFileSync(file, JSON.stringify({
       sessionId: '00000000-0000-4000-8000-000000000000', startedAt: 1, current_version: '0.1.3',
       release_channel: 'stable', arch: 'x64', state: 'exited', ...extra,
@@ -247,9 +247,29 @@ test('recovery never borrows the new incident or forwards untrusted duration and
   for (const event of events) {
     assert.equal(event.status, 'exited');
     assert.equal(event.process_role, 'main');
+    assert.equal(event.end_reason, 'unknown');
     assert.equal(event.session_duration_ms, null);
     assert.equal(event.incident_id, undefined);
   }
+});
+
+test('duplicate shutdown callbacks preserve the first end time and renderer evidence', async t => {
+  const dir = fixture(t);
+  let elapsed = 80;
+  const tracker = { isActive: () => true, capture() {}, flush: async () => null };
+  const session = createSessionHealth(tracker, dir, '0.1.4', 'stable', { elapsed: () => elapsed });
+  session.loaded();
+  session.windowRevealed();
+  session.rendererGone('oom');
+  elapsed = 90;
+  session.end('windows_session_end');
+  elapsed = 120;
+  session.end();
+  session.rendererGone('crashed');
+  const marker = JSON.parse(readFileSync(join(dir, 'desktop-session.json'), 'utf8'));
+  assert.equal(marker.durationMs, 90);
+  assert.equal(marker.state, 'crashed');
+  assert.equal(marker.endReason, 'renderer_oom');
 });
 
 test('unclean exit after a recovered renderer crash uses the last observed crash duration', async t => {
@@ -273,7 +293,7 @@ test('unclean exit after a recovered renderer crash uses the last observed crash
   session.rendererGone('killed');
   await launch().recovered;
   assert.equal(events.length, 1);
-  assert.partialDeepStrictEqual(events[0], { status: 'crashed', process_role: 'renderer', session_duration_ms: 750 });
+  assert.partialDeepStrictEqual(events[0], { status: 'crashed', process_role: 'renderer', end_reason: 'renderer_oom', session_duration_ms: 750 });
 });
 
 test('revocation while loading session recovery discards both sessions even after re-enabling', async t => {

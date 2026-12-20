@@ -10,8 +10,141 @@ import { CanvasRevisionConflictError } from '../server/projects/store.ts';
 import { ExecutionReceipt } from '../server/workflows/execution-guard.ts';
 import { eventBus } from '../server/events.ts';
 import type { AppEvent, CanvasNode, VideoOrder, WorkflowJob } from '../shared/types.ts';
-import { VALID_PNG_BUFFER } from './fixtures/media.ts';
+import { VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { createQuotaFixture } from './fixtures/opendesign-quota.ts';
+const ORIGINAL_PATH = (Reflect.get(globalThis.process, 'env') as NodeJS.ProcessEnv).PATH;
+
+for (const status of [401, 402, 429] as const) {
+  test(`download HTTP ${status} preserves settled receipts and requires manual confirmation`, async t => {
+    const { studio, state, createVideoNode } = await createQuotaFixture(t, { downloadFailureStatus: status });
+    const { project, canvas } = await studio.store.createProject({ name: `Download ${status}` });
+    const node = createVideoNode('clip', 'Clip', `download-${status}`);
+    await studio.store.updateCanvas(project.id, canvas.id, { nodes: [node] });
+    let rejected = 0;
+    await assert.rejects(studio.executor.runNode(project.id, canvas.id, node.id, {
+      guarded: true,
+      onRejected: () => { rejected += 1; },
+    }), /HTTP|Insufficient|Too many/);
+    await assert.rejects(
+      studio.executor.runNode(project.id, canvas.id, node.id, { guarded: true }),
+      /result is unknown/i,
+    );
+    const projectAfter = await studio.store.getProject(project.id);
+    const order = projectAfter.videoOrders?.[0];
+    assert.ok(order, `expected settled video order, got ${JSON.stringify(projectAfter.videoOrders)}`);
+    assert.equal(await new ExecutionReceipt(project.rootDir, canvas.id, node.id).pendingJob(), order.jobId);
+    assert.equal(rejected, 0);
+    const nodeAfter = (await studio.store.getCanvas(project.id, canvas.id)).nodes[0];
+    assert.equal(nodeAfter.data.status, 'error');
+    assert.notEqual(nodeAfter.data.errorCode, 'insufficient_balance');
+    if (status === 401) assert.equal(nodeAfter.data.errorCode, 'auth_expired');
+    if (status === 429) assert.equal(nodeAfter.data.errorCode, 'rate_limited');
+    assert.doesNotMatch(nodeAfter.data.errorMessage ?? '', /未扣费|No charge/i);
+    assert.equal(state.videoAttempts.length, 1);
+  });
+}
+
+test('download failure fixtures restore PATH', () => {
+  assert.equal((Reflect.get(globalThis.process, 'env') as NodeJS.ProcessEnv).PATH, ORIGINAL_PATH);
+});
+
+for (const code of ['video_concurrency_limit_exceeded', 'tier_limit_exceeded'] as const) {
+  test(`download HTTP 429 ${code} keeps rate-limit classification after settlement`, async t => {
+    const { studio, createVideoNode } = await createQuotaFixture(t, {
+      downloadFailureStatus: 429,
+      downloadFailureCode: code,
+    });
+    const { project, canvas } = await studio.store.createProject({ name: `Download 429 ${code}` });
+    const node = createVideoNode('clip', 'Clip', `download-${code}`);
+    await studio.store.updateCanvas(project.id, canvas.id, { nodes: [node] });
+    await assert.rejects(studio.executor.runNode(project.id, canvas.id, node.id, { guarded: true }), /HTTP|Too many/);
+    const nodeAfter = (await studio.store.getCanvas(project.id, canvas.id)).nodes[0];
+    assert.equal(nodeAfter.data.errorCode, 'rate_limited');
+    assert.doesNotMatch(nodeAfter.data.errorMessage ?? '', /未扣费|No charge/i);
+  });
+}
+
+test('download 402 does not cancel queued workflow siblings', async (t) => {
+  const { studio, createVideoNode } = await createQuotaFixture(t, { videoQuota: 1, downloadFailureStatus: 402 });
+  const { project, canvas } = await studio.store.createProject({ name: 'Download sibling isolation' });
+  await studio.store.updateCanvas(project.id, canvas.id, { nodes: [createVideoNode('a', 'A', 'a'), createVideoNode('b', 'B', 'b')] });
+  const result = await studio.executor.runWorkflow(project.id, canvas.id, { all: true, concurrency: 1, stopOnError: false });
+  assert.equal(result.job.status, 'error');
+  const after = await studio.store.getCanvas(project.id, canvas.id);
+  assert.equal(after.nodes.filter((node) => node.data.status === 'error').length, 2);
+});
+
+async function runWorkspaceFatalQueueCase(
+  t: Parameters<typeof createQuotaFixture>[0],
+  failure: 'ordinary-402' | 'undefined' | 'submit-402' | 'download-402',
+) {
+  const { studio, createVideoNode } = await createQuotaFixture(t);
+  const { project, canvas } = await studio.store.createProject({ name: `Workspace fatal ${failure}` });
+  await studio.store.updateCanvas(project.id, canvas.id, {
+    nodes: [createVideoNode('a', 'A', 'a'), createVideoNode('b', 'B', 'b')],
+  });
+  const generateVideo = studio.providers.generateVideo.bind(studio.providers);
+  t.mock.method(studio.providers, 'generateVideo', async (input: Parameters<typeof generateVideo>[0]) => {
+    await input.beforeDispatch?.();
+    if (input.prompt === 'a') {
+      const error = failure === 'ordinary-402'
+        ? Object.assign(new Error('ordinary provider failure'), { status: 402 })
+        : failure === 'submit-402'
+          ? new OpenDesignMediaError('video', 402, 'insufficient balance', undefined, undefined, 'submit')
+          : failure === 'download-402'
+            ? new OpenDesignMediaError('video', 402, 'download failed', undefined, undefined, 'download')
+            : undefined;
+      input.onTerminalError?.(error);
+      throw error;
+    }
+    return {
+      outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }],
+      model: input.model ?? 'mock-video',
+      providerId: input.providerId,
+      costUsd: 0,
+    };
+  });
+  return { studio, project, canvas };
+}
+
+test('ordinary status 402 does not cancel queued workflow siblings', async (t) => {
+  const { studio, project, canvas } = await runWorkspaceFatalQueueCase(t, 'ordinary-402');
+  const result = await studio.executor.runWorkflow(project.id, canvas.id, { all: true, concurrency: 1, stopOnError: false });
+  assert.equal(result.job.status, 'error');
+  const after = await studio.store.getCanvas(project.id, canvas.id);
+  assert.equal(after.nodes.find((node) => node.id === 'a')?.data.status, 'error');
+  assert.equal(after.nodes.find((node) => node.id === 'b')?.data.status, 'completed');
+});
+
+test('undefined node rejection does not crash workflow sibling execution', async (t) => {
+  const { studio, project, canvas } = await runWorkspaceFatalQueueCase(t, 'undefined');
+  const result = await studio.executor.runWorkflow(project.id, canvas.id, { all: true, concurrency: 1, stopOnError: false });
+  assert.equal(result.job.status, 'error');
+  const after = await studio.store.getCanvas(project.id, canvas.id);
+  assert.equal(after.nodes.find((node) => node.id === 'a')?.data.status, 'error');
+  assert.equal(after.nodes.find((node) => node.id === 'b')?.data.status, 'completed');
+});
+
+test('OpenDesign submit 402 still cancels queued workflow siblings', async (t) => {
+  const { studio, project, canvas } = await runWorkspaceFatalQueueCase(t, 'submit-402');
+  await assert.rejects(
+    studio.executor.runWorkflow(project.id, canvas.id, { all: true, concurrency: 1, stopOnError: false }),
+    OpenDesignMediaError,
+  );
+  const after = await studio.store.getCanvas(project.id, canvas.id);
+  assert.equal(after.nodes.find((node) => node.id === 'a')?.data.status, 'error');
+  assert.equal(after.nodes.find((node) => node.id === 'b')?.data.status, 'idle');
+  assert.equal(studio.executor.listJobs(project.id).find((job) => job.nodeId === 'b')?.status, 'cancelled');
+});
+
+test('OpenDesign download 402 does not cancel queued workflow siblings from terminal callback', async (t) => {
+  const { studio, project, canvas } = await runWorkspaceFatalQueueCase(t, 'download-402');
+  const result = await studio.executor.runWorkflow(project.id, canvas.id, { all: true, concurrency: 1, stopOnError: false });
+  assert.equal(result.job.status, 'error');
+  const after = await studio.store.getCanvas(project.id, canvas.id);
+  assert.equal(after.nodes.find((node) => node.id === 'a')?.data.status, 'error');
+  assert.equal(after.nodes.find((node) => node.id === 'b')?.data.status, 'completed');
+});
 
 test('OPEND-7395: 6-node batch on quota=1 clears stale errors upfront, queues cleanly, reuses uploads, rotates key on 429, and never double-bills', async (t) => {
   const { studio, state, createVideoNode } = await createQuotaFixture(t, { videoQuota: 1 });
@@ -1100,4 +1233,39 @@ test('OPEND-7565: an adaptation run stops its queue before the unconfirmed shot 
     all: true, concurrency: 1, stopOnError: false, expectedRevision: saved.revision,
   }));
   assert.deepEqual(state.videoAttempts.map((a) => a.prompt), ['ad-1'], 'no queued shot is submitted after the stop');
+});
+
+test('external MCP retains the receipt after image poll 401', async t => {
+  const { studio, state } = await createQuotaFixture(t, {});
+  state.imagePollUnauthorized = true;
+  const { project, canvas } = await studio.store.createProject({ name: 'Image polling' });
+  await studio.store.addNode(project.id, canvas.id, {
+    id: 'img', type: 'image', data: { model: 'opendesign:nano-banana-3', providerId: 'opendesign-account', prompt: 'blue' },
+  });
+  const run = (idempotencyKey: string) => studio.executor.runNode(project.id, canvas.id, 'img', {
+    guarded: true, externalMcp: true, idempotencyKey,
+  });
+  await assert.rejects(run('first'), (e: unknown) => e instanceof OpenDesignMediaError && e.status === 401);
+  await assert.rejects(run('fresh'), /result is unknown/);
+  assert.equal(state.imageTasks, 1);
+});
+
+test('external MCP retains saved video protection after a later failed order', async t => {
+  const { studio, state, createVideoNode } = await createQuotaFixture(t, { videoQuota: 4 });
+  const { project, canvas } = await studio.store.createProject({ name: 'Video batch' });
+  const node = createVideoNode('clip', 'Clip', 'blue');
+  node.data.batchCount = 2;
+  await studio.store.updateCanvas(project.id, canvas.id, { nodes: [node] });
+  state.pollHandler = () => state.videoAttempts.length > 1 ? { status: 'failed' } : undefined;
+  const run = (idempotencyKey: string) => studio.executor.runNode(project.id, canvas.id, node.id, {
+    guarded: true, externalMcp: true, idempotencyKey,
+  });
+  await assert.rejects(run('first'));
+  const orders = (await studio.store.getProject(project.id)).videoOrders!;
+  assert.deepEqual(orders.map(o => o.status), ['saved', 'failed']);
+  const receipt = new ExecutionReceipt(project.rootDir, canvas.id, node.id);
+  assert.equal(await receipt.pendingJob(), orders[0].jobId);
+  await studio.executor.recoverVideoOrder(project.id, orders[1].id);
+  await assert.rejects(run('fresh'), /result is unknown/);
+  assert.equal(state.videoAttempts.length, 2);
 });

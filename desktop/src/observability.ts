@@ -229,6 +229,7 @@ export function startDiagnostics(options: {
   }
   return {
     logger, incidentId: id, exportArchive, openLogs, endSession,
+    get sessionEnded() { return ended; },
     sidecar: {
       logger,
       ready() {

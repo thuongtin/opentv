@@ -15,7 +15,7 @@ export interface LocalAgentProbeCopy {
   registerHint: string;
   signInHint: string;
   statusLabel: Record<LocalAgentProbeState | 'not_installed', string>;
-  authStatusLabel: Record<LocalAgentProbeState | 'not_installed', string>;
+  authStatusLabel: Record<LocalAgentProbeState | 'not_installed' | 'unknown', string>;
   toastAuthRequired: (label: string) => string;
   toastFailed: (label: string) => string;
   toastNotInstalled: (label: string) => string;
@@ -36,7 +36,7 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
     lastCheckFailed: '上次检测失败，已停止自动重试。',
     signInTitle: '2 · 登录态',
     registerHint: `绑定本机任意支持命令行的 AI Agent，${BRAND.displayName} 会通过本地进程和 MCP 与其协作。`,
-    signInHint: `在 Agent 自己的终端或客户端完成登录。${BRAND.displayName} 不会复制或保存你的登录凭据。`,
+    signInHint: `如需登录，请在 Agent 的终端或客户端完成。${BRAND.displayName} 不会复制或保存你的登录凭据。`,
     statusLabel: {
       ready: '已就绪',
       unchecked: '已安装 · 未检测',
@@ -46,6 +46,7 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
     },
     authStatusLabel: {
       ready: '已登录',
+      unknown: '登录状态未知',
       unchecked: '未检测',
       auth_required: '需要登录',
       failed: '检测失败',
@@ -69,7 +70,7 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
     lastCheckFailed: 'Last check failed. Automatic retries are paused.',
     signInTitle: '2 · Sign in',
     registerHint: `Register any CLI-based Agent installed on this computer to drive ${BRAND.displayName} canvases via MCP.`,
-    signInHint: `Sign in inside the Agent's own terminal. ${BRAND.displayName} never copies your login credentials.`,
+    signInHint: `If required, sign in using the Agent's terminal or app. ${BRAND.displayName} never copies your login credentials.`,
     statusLabel: {
       ready: 'Ready',
       unchecked: 'Installed · Not checked',
@@ -79,6 +80,7 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
     },
     authStatusLabel: {
       ready: 'Signed in',
+      unknown: 'Sign-in status unknown',
       unchecked: 'Not checked',
       auth_required: 'Sign-in required',
       failed: 'Check failed',

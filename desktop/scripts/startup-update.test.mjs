@@ -299,3 +299,47 @@ test('startup drains a stop failure before reopening, even when the last flush r
     assert.equal(await run(), false);
   }
 });
+
+test('automatic handoff preserves the first error and reopens only once', async t => {
+  const { afterCommit } = await import('../src/updateRelaunch.ts');
+  for (const code of ['EBUSY', 'ERROR_SHARING_VIOLATION', 'EACCES']) {
+    const { fixture, events, run } = await setup(t);
+    const calls = [];
+    const shutdown = createShutdown(async () => {}, (stage, rejected) => {
+      stage.updater.quitAndInstall = () => {
+        queueMicrotask(() => stage.updater.emit('error', new Error('late')));
+        throw Object.assign(new Error('private fixture'), { code });
+      };
+      afterCommit(fixture.profile, {
+        relaunch() { calls.push('relaunch'); }, quit() { calls.push('quit'); },
+      }, stage, [], rejected);
+    }, assert.fail, { report: fixture.report, flush: async () => {}, staged: () => undefined });
+    fixture.commit = shutdown.installOnStartup;
+    assert.equal(await run(), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['relaunch', 'quit']);
+    assert.deepEqual(events.filter(e => e.type === 'install_finished'), [{
+      type: 'install_finished', mode: 'startup', target: '1.2.3', outcome: 'failure',
+      error_category: code === 'EACCES' ? 'disk' : 'file_busy',
+    }]);
+  }
+});
+
+test('cached installer retains only busy codes without enabling NSIS fallback', async t => {
+  const { fixture } = await setup(t);
+  const updater = fixture.create();
+  Object.defineProperty(updater, 'installerPath', { value: 'fixture.exe' });
+  const base = Object.getPrototypeOf(Object.getPrototypeOf(updater));
+  for (const code of ['EBUSY', 'ERROR_SHARING_VIOLATION', 'UNKNOWN', 'EACCES', 'ENOENT']) {
+    const spawn = t.mock.method(base, 'spawnLog', async () => {
+      throw Object.assign(new Error('private fixture'), { code });
+    });
+    await assert.rejects(updater.spawnLog('fixture.exe', []), error => {
+      assert.equal(error.code, ['EBUSY', 'ERROR_SHARING_VIOLATION'].includes(code) ? code : undefined);
+      assert.doesNotMatch(error.message, /private/);
+      return true;
+    });
+    assert.equal(spawn.mock.callCount(), 1);
+    spawn.mock.restore();
+  }
+});

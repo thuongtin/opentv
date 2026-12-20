@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import brand from '../../shared/brand.json' with { type: 'json' };
 import baseline from '../../shared/yt-dlp.json' with { type: 'json' };
 
 export async function resolverFile(cache, url, { sha256, size }, download = fetch) {
@@ -45,12 +46,33 @@ export async function resolverFile(cache, url, { sha256, size }, download = fetc
   }
 }
 
-export async function stageResolver(platform, arch, desktop = path.resolve(import.meta.dirname, '..')) {
+export function resolverSourceUrl(version, { commit, releaseTag, refType } = {}) {
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) throw new Error('Invalid desktop version');
+  const tag = typeof releaseTag === 'string' ? releaseTag.trim() : '';
+  if (releaseTag !== undefined && (!tag || !/^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(tag))) throw new Error('Invalid release tag');
+  if (commit !== undefined && (typeof commit !== 'string' || !/^[0-9a-f]{40}$/i.test(commit.trim()))) throw new Error('Invalid commit SHA');
+  if (tag && tag.replace(/^v/, '') !== version) throw new Error('Release tag does not match desktop version');
+  if (tag || refType === 'tag') {
+    const { updateFeedOrigin, updateFeedPrefix } = brand.internal;
+    const channel = version.includes('-') ? 'test' : 'stable';
+    return `${updateFeedOrigin}/${updateFeedPrefix}/${channel}/${version}/resolver-sources.tar`;
+  }
+  const sha = commit?.trim() || 'main';
+  return `https://github.com/nexu-io/opentv/blob/${sha}/scripts/release/resolver-sources.py`;
+}
+
+/** @param {{ download?: typeof fetch, file?: typeof resolverFile, env?: Record<string, string> }} options */
+export async function stageResolver(platform, arch, desktop = path.resolve(import.meta.dirname, '..'), options = {}) {
+  const { download = fetch, file = resolverFile, env } = options;
   if (!['win32', 'darwin', 'linux'].includes(platform) ||
       !(arch === 'x64' || (platform === 'darwin' && arch === 'arm64'))) {
     throw new Error('Unsupported video resolver target');
   }
   const asset = platform === 'darwin' ? baseline.darwinDesktop : baseline[platform];
+  const desktopPackage = JSON.parse(await readFile(path.join(desktop, 'package.json'), 'utf8'));
+  const runtime = env ?? globalThis['process']?.env ?? {};
+  const releaseTag = runtime.RELEASE_TAG?.trim() || undefined;
+  const sourceUrl = resolverSourceUrl(desktopPackage.version, { releaseTag, refType: runtime.GITHUB_REF_TYPE });
   const release = 'https://github.com/yt-dlp/yt-dlp/releases/download/' + baseline.version;
   const cache = path.join(desktop, '.media-src');
   const dir = path.join(desktop, '.stage', 'resolver');
@@ -58,11 +80,11 @@ export async function stageResolver(platform, arch, desktop = path.resolve(impor
   // Remove artifacts from earlier targets, including obsolete Python extensions.
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const data = await resolverFile(cache, release + '/' + asset.name, asset);
-  const notices = await resolverFile(cache,
-    'https://raw.githubusercontent.com/yt-dlp/yt-dlp/' + baseline.version + '/THIRD_PARTY_LICENSES.txt', baseline.notices);
-  const pyinstaller = await resolverFile(cache,
-    'https://raw.githubusercontent.com/pyinstaller/pyinstaller/v' + baseline.pyinstaller.version + '/COPYING.txt', baseline.pyinstaller);
+  const data = await file(cache, release + '/' + asset.name, asset, download);
+  const notices = await file(cache,
+    'https://raw.githubusercontent.com/yt-dlp/yt-dlp/' + baseline.version + '/THIRD_PARTY_LICENSES.txt', baseline.notices, download);
+  const pyinstaller = await file(cache,
+    'https://raw.githubusercontent.com/pyinstaller/pyinstaller/v' + baseline.pyinstaller.version + '/COPYING.txt', baseline.pyinstaller, download);
   await writeFile(path.join(dir, 'PyInstaller-COPYING.txt'), pyinstaller);
   if (platform === 'darwin') {
     const { stageMacResolver } = await import('./mac-resolver.mjs');
@@ -78,8 +100,8 @@ export async function stageResolver(platform, arch, desktop = path.resolve(impor
   await writeFile(path.join(dir, 'NOTICE.txt'), [
     'yt-dlp ' + baseline.version + ' (' + asset.name + ')',
     'Standalone PyInstaller distribution, GPL-3.0-or-later. See COPYING.txt, PyInstaller-COPYING.txt and THIRD_PARTY_LICENSES.txt.',
-    'Source and build scripts: download resolver-sources.tar from the same OpenTV release as this installer.',
-    'https://github.com/nexu-io/opentv/releases',
+    'Corresponding source and build scripts for this OpenTV version:',
+    sourceUrl,
     'Upstream: https://github.com/yt-dlp/yt-dlp/tree/' + baseline.version,
     '',
   ].join('\n'));

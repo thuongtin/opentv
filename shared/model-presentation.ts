@@ -1,3 +1,4 @@
+import h3Copy from './local-h3-copy.json' with { type: 'json' };
 import type { ModelDescriptor } from './types.ts';
 import { isLocalCodingAgentModel } from './local-agent-models.ts';
 
@@ -245,6 +246,11 @@ function resolveModelSummaries(model: ModelDescriptor): { zh: string; en: string
     };
   }
   if (/h3/.test(token)) {
+    if (model.providerKind === 'local-video' && model.modality === 'video') {
+      return {
+        ...h3Copy.video,
+      };
+    }
     return {
       zh: '1/10 成本短剧主力视频模型，支持快速迭代出片',
       en: '1/10-cost workhorse video model for rapid short-drama cuts',
@@ -282,7 +288,7 @@ export function getModelPresentation(model: ModelDescriptor): ModelPresentationM
     }
   }
 
-  if (model.costTier === 'budget-10x') {
+  if (model.providerKind !== 'local-video' && model.costTier === 'budget-10x') {
     pushTag({ id: 'value', labelZh: '1/10价', labelEn: '1/10 Cost', tone: 'value' });
   }
 

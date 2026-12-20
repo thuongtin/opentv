@@ -13,7 +13,7 @@ for (const mode of ['quit', 'restart']) {
       const child = Object.assign(new EventEmitter(), {
         connected: true, exitCode: null, signalCode: null,
         send(message) { calls.push(message); },
-        kill(signal) { calls.push(signal); },
+        kill(signal) { calls.push(signal); return true; },
       });
       const manager = new DesktopSidecarManager({
         appRoot: '/', projectsDir: '/', diagnostics: { logger: { log: (...args) => logs.push(args) } },
@@ -47,4 +47,34 @@ for (const mode of ['quit', 'restart']) {
       if (killed) assert.ok(logs.some(([, level, , fields]) => level === 'warn' && fields.reason === 'shutdown_deadline'));
     });
   }
+}
+
+for (const mode of ['already exited', 'external', 'refused', 'sent']) {
+  test(`forced stop requires successful submission: ${mode}`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const logs = [];
+    const child = Object.assign(new EventEmitter(), {
+      connected: true, exitCode: null, signalCode: mode === 'already exited' ? 'SIGKILL' : null,
+      send() {}, kill(signal) { assert.equal(signal, 'SIGKILL'); return mode === 'sent'; },
+    });
+    const manager = new DesktopSidecarManager({
+      appRoot: '/', projectsDir: '/', diagnostics: { logger: { log: (...args) => logs.push(args) } },
+    });
+    manager.child = child;
+    if (mode === 'refused' && process.platform !== 'win32') {
+      child.pid = 777777;
+      t.mock.method(process, 'kill', (group, signal) => {
+        assert.equal(group, -child.pid);
+        assert.equal(signal, 'SIGKILL');
+        throw new Error('group already gone');
+      });
+    }
+    const stopping = manager.stop();
+    if (mode === 'sent' || mode === 'refused') t.mock.timers.tick(3500);
+    if (mode !== 'already exited') child.emit('exit', null, 'SIGKILL');
+    const result = await stopping;
+    assert.deepEqual(result, { code: null, signal: 'SIGKILL', forced: mode === 'sent' });
+    if (mode !== 'already exited') assert.deepEqual(logs.find(row => row[2] === 'abnormal_stop')[3], result);
+    assert.equal(logs.some(row => row[2] === 'forced_stop'), mode === 'sent');
+  });
 }

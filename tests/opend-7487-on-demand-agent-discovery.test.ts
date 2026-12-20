@@ -337,7 +337,19 @@ setTimeout(() => {
 
       // 4. Manual retry on codex after credentials are available succeeds without touching traecli or gemini
       await writeFile(authStateFile, 'ready', 'utf8');
-      const readyCodex = await inspectLocalAgent('codex');
+      const lastWaiter = new AbortController();
+      const abandoned = inspectLocalAgent('codex', { signal: lastWaiter.signal });
+      lastWaiter.abort();
+      // Two immediate retries must share a fresh run, never the abandoned result.
+      const duringCleanup = new AbortController();
+      const detached = inspectLocalAgent('codex', { signal: duringCleanup.signal });
+      duringCleanup.abort();
+      const retry = inspectLocalAgent('codex');
+      const concurrentRetry = inspectLocalAgent('codex');
+      assert.match((await abandoned).discoveryError ?? '', /cancelled/i);
+      assert.match((await detached).discoveryError ?? '', /cancelled/i);
+      const readyCodex = await retry;
+      assert.equal(await concurrentRetry, readyCodex);
       assert.equal(readyCodex.probeState, 'ready');
       assert.equal(readyCodex.auth, 'ready');
       assert.ok(readyCodex.models.includes('gpt-5.4'));

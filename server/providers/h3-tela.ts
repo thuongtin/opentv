@@ -1,3 +1,4 @@
+import { localResponseError } from './local-diagnostics.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ProviderConfig, ProviderTestResult } from '../../shared/types.ts';
 import { buildProviderConnectionFailure, extractSafeEndpointTarget } from '../../shared/provider-errors.ts';
@@ -341,7 +342,7 @@ export async function generateViaTelaVideo(
       // fail-open: response body is diagnostic-only when throwing HTTP error
       return '';
     });
-    throw new Error(`Tela /v1/videos failed (HTTP ${createRes.status}): ${errText.slice(0, 400)}`);
+    throw localResponseError(createRes.status, `Tela /v1/videos failed (HTTP ${createRes.status}): ${errText.slice(0, 400)}`);
   }
 
   let job = (await createRes.json()) as TelaVideoJobResponse;
@@ -359,7 +360,7 @@ export async function generateViaTelaVideo(
             headers: buildHeaders(opts.apiKey),
             signal: withTimeout(opts.signal, 120_000),
           });
-          if (!dl.ok) throw new Error(`Failed to download Tela video (${dl.status})`);
+          if (!dl.ok) throw localResponseError(dl.status, `Failed to download Tela video (${dl.status})`, 'output');
           outs.push({
             buffer: Buffer.from(await dl.arrayBuffer()),
             mimeType: dl.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4',
@@ -376,7 +377,7 @@ export async function generateViaTelaVideo(
         headers: buildHeaders(opts.apiKey),
         signal: withTimeout(opts.signal, 120_000),
       });
-      if (!dl.ok) throw new Error(`Failed to download Tela video (${dl.status})`);
+      if (!dl.ok) throw localResponseError(dl.status, `Failed to download Tela video (${dl.status})`, 'output');
       return [
         {
           buffer: Buffer.from(await dl.arrayBuffer()),
@@ -433,7 +434,7 @@ export async function generateViaTelaVideo(
         signal: withTimeout(opts.signal, 120_000),
       });
       if (!contentRes.ok) {
-        throw new Error(`Tela video content download failed (HTTP ${contentRes.status})`);
+        throw localResponseError(contentRes.status, `Tela video content download failed (HTTP ${contentRes.status})`, 'output');
       }
       const buffer = Buffer.from(await contentRes.arrayBuffer());
       const mimeType = contentRes.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4';
@@ -459,7 +460,7 @@ export async function generateViaTelaVideo(
       signal: withTimeout(opts.signal, 15_000),
     });
     if (!pollRes.ok) {
-      throw new Error(`Tela video poll failed (HTTP ${pollRes.status})`);
+      throw localResponseError(pollRes.status, `Tela video poll failed (HTTP ${pollRes.status})`);
     }
     job = (await pollRes.json()) as TelaVideoJobResponse;
   }
@@ -509,7 +510,7 @@ export async function generateViaTelaImage(
       // fail-open: response body is diagnostic-only when throwing HTTP error
       return '';
     });
-    throw new Error(`Tela image request failed (HTTP ${res.status}): ${errText.slice(0, 300)}`);
+    throw localResponseError(res.status, `Tela image request failed (HTTP ${res.status}): ${errText.slice(0, 300)}`);
   }
 
   const json = (await res.json()) as { data?: Array<{ b64_json?: string; url?: string }> };
@@ -523,7 +524,7 @@ export async function generateViaTelaImage(
         headers: buildHeaders(opts.apiKey),
         signal: withTimeout(opts.signal, 60_000),
       });
-      if (!dl.ok) throw new Error(`Failed to download Tela image (${dl.status})`);
+      if (!dl.ok) throw localResponseError(dl.status, `Failed to download Tela image (${dl.status})`, 'output');
       outputs.push({
         buffer: Buffer.from(await dl.arrayBuffer()),
         mimeType: dl.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png',

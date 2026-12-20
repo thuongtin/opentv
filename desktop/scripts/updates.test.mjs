@@ -867,8 +867,8 @@ describe('desktop update entry points', () => {
         webContents = sender;
         constructor(options) {
           super();
-          this.options = options;
-          this.visible = options.show !== false;
+          Object.assign(this, { options, visible: options.show !== false });
+          electron.app.emit('browser-window-created', {}, this);
           if (options.modal) {
             this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {} });
             pages.push(this);
@@ -1964,7 +1964,7 @@ describe('desktop update entry points', () => {
     f.bridge.subscribeUpdateReady(state => states.push(state));
     await tick();
     assert.deepEqual(states, [null]);
-    return { ...f, reports, states };
+    return Object.assign(f, { reports, states });
   }
 
   test('a permission relaunch keeps a downloaded update pending instead of installing it on this quit', async t => {
@@ -2004,7 +2004,7 @@ describe('desktop update entry points', () => {
       assert.ok(f.reports.some(event => event.type === 'install_started' && event.mode === 'quit'), platform);
     }
   });
-  testUpdateDialogs({ readyFixture, requiredOffer, tick });
+  testUpdateDialogs({ readyFixture, requiredOffer, readyOffer, tick });
   installTests({ nsisFixture, readyFixture, readyOffer, tick, desktopFixture });
 
   test('the in-app ready notice appears without notification permission and survives Later in Settings', async t => {

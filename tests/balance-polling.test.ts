@@ -132,3 +132,191 @@ test('subsequent activation skips missed checks without restarting the checkout 
   await p.tick(300_000);
   assert.deepEqual(p.calls, [0, 0, 5_000, 25_000, 30_000, 60_000]);
 });
+
+test('direct checkout polling invokes onCheckoutTimeout once at 60s cap and stops early on clearCheckout', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let nextTimerId = 1;
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: (fn: () => void, delay: number) => {
+      const id = nextTimerId++;
+      timers.set(id, setTimeout(() => { timers.delete(id); fn(); }, delay));
+      return id;
+    },
+    clearTimeout: (id?: number) => {
+      if (id === undefined) return;
+      const handle = timers.get(id);
+      if (handle !== undefined) {
+        clearTimeout(handle);
+        timers.delete(id);
+      }
+    },
+  });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+  const calls: number[] = [];
+  let timeouts = 0;
+  let pendingOrder = true;
+  const polling = createBalancePolling({
+    window: win,
+    document: doc,
+    hasPendingOrder: () => pendingOrder,
+    onCheckoutTimeout: () => { timeouts += 1; },
+    async refresh() {
+      calls.push(Date.now());
+      // Even an unrelated balance bump must not end direct checkout polling while pendingOrder is true.
+      return calls.length * 100;
+    },
+  });
+  t.after(polling.dispose);
+  const tick = async (ms = 0) => {
+    await Promise.resolve();
+    t.mock.timers.tick(ms);
+    await Promise.resolve();
+  };
+
+  await tick();
+  polling.markCheckout();
+  win.dispatchEvent(new Event('focus'));
+  // Fixed offsets from return: 0, +5s, +15s, +30s, +60s (60s cap, not cumulative 110s).
+  for (const ms of [5_000, 10_000, 15_000, 30_000]) await tick(ms);
+  assert.deepEqual(calls, [0, 0, 5_000, 15_000, 30_000, 60_000]);
+  assert.equal(timeouts, 1);
+
+  // Subsequent 5m ordinary poll does not re-fire timeout.
+  await tick(300_000);
+  assert.equal(timeouts, 1);
+
+  // Clearing checkout early prevents timeout and stops the 5/15/30/60s cadence.
+  polling.markCheckout();
+  win.dispatchEvent(new Event('focus'));
+  await tick(5_000);
+  pendingOrder = false;
+  polling.clearCheckout();
+  await tick(60_000);
+  assert.equal(timeouts, 1);
+  assert.deepEqual(calls, [0, 0, 5_000, 15_000, 30_000, 60_000, 360_000, 360_000, 365_000]);
+});
+
+test('forced refresh aborts an in-flight balance check and completes with fresh data', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let nextTimerId = 1;
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: (fn: () => void, delay: number) => {
+      const id = nextTimerId++;
+      timers.set(id, setTimeout(() => { timers.delete(id); fn(); }, delay));
+      return id;
+    },
+    clearTimeout: (id?: number) => {
+      if (id === undefined) return;
+      const handle = timers.get(id);
+      if (handle !== undefined) {
+        clearTimeout(handle);
+        timers.delete(id);
+      }
+    },
+  });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+  const signals: AbortSignal[] = [];
+  let attempt = 0;
+  const completed: number[] = [];
+  const polling = createBalancePolling({
+    window: win,
+    document: doc,
+    async refresh(signal) {
+      const idx = ++attempt;
+      signals.push(signal);
+      if (idx === 1) {
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+        return undefined;
+      }
+      completed.push(idx);
+      return 5000;
+    },
+  });
+  t.after(polling.dispose);
+
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, false);
+  await (polling.refresh as (opts?: { force?: boolean }) => Promise<void>)({ force: true });
+  assert.equal(signals[0].aborted, true);
+  assert.equal(signals.length, 2);
+  assert.deepEqual(completed, [2]);
+
+  // Forced refresh also runs while the tab is temporarily hidden (e.g. closing a reserved web popup tab).
+  doc.visibilityState = 'hidden';
+  const refreshed = await polling.refresh({ force: true });
+  assert.equal(refreshed, 5000);
+  assert.equal(signals.length, 3);
+  assert.deepEqual(completed, [2, 3]);
+});
+
+test('startCheckoutPolling arms immediate 5/15/30/60s cadence while visible without waiting for focus', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let nextTimerId = 1;
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: (fn: () => void, delay: number) => {
+      const id = nextTimerId++;
+      timers.set(id, setTimeout(() => { timers.delete(id); fn(); }, delay));
+      return id;
+    },
+    clearTimeout: (id?: number) => {
+      if (id === undefined) return;
+      const handle = timers.get(id);
+      if (handle !== undefined) {
+        clearTimeout(handle);
+        timers.delete(id);
+      }
+    },
+  });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+  const calls: number[] = [];
+  let timeouts = 0;
+  const polling = createBalancePolling({
+    window: win,
+    document: doc,
+    hasPendingOrder: () => true,
+    onCheckoutTimeout: () => { timeouts += 1; },
+    async refresh() {
+      calls.push(Date.now());
+      return 1000;
+    },
+  });
+  t.after(polling.dispose);
+  const tick = async (ms = 0) => {
+    await Promise.resolve();
+    t.mock.timers.tick(ms);
+    await Promise.resolve();
+  };
+
+  await tick();
+  assert.deepEqual(calls, [0]);
+  polling.startCheckoutPolling();
+  for (const ms of [5_000, 10_000, 15_000, 30_000]) await tick(ms);
+  assert.deepEqual(calls, [0, 5_000, 15_000, 30_000, 60_000]);
+  assert.equal(timeouts, 1);
+});
+
+test('forwards reconcile option only on explicit reconcile refresh calls', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: (fn: () => void, delay: number) => Number(setTimeout(fn, delay)),
+    clearTimeout: (id?: number) => clearTimeout(id),
+  });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+  const reconcileFlags: boolean[] = [];
+  const polling = createBalancePolling({
+    window: win,
+    document: doc,
+    async refresh(_signal, opts) {
+      reconcileFlags.push(Boolean(opts?.reconcile));
+      return 1000;
+    },
+  });
+  t.after(polling.dispose);
+  await Promise.resolve();
+  await polling.refresh({ force: true });
+  await polling.refresh({ force: true, reconcile: true });
+  assert.deepEqual(reconcileFlags, [false, false, true]);
+});

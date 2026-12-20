@@ -10,6 +10,7 @@ import {
 } from '../server/providers/opendesign.ts';
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+import { refreshJoinedLogin } from '../server/providers/login-refresh.ts';
 
 const skip = process.platform === 'win32';
 
@@ -128,7 +129,7 @@ async function setup(t: TestContext, initial: 'runtime' | 'control' | 'none' = '
 }
 
 // Hold only the login child's first refresh. Studio and MCP can still poll normally.
-async function holdLoginRefresh(t: TestContext) {
+async function holdLoginRefresh(t: TestContext, waitForEntry = true) {
   const f = await setup(t, 'none');
   const entered = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -147,10 +148,98 @@ async function holdLoginRefresh(t: TestContext) {
   assert.ok(login.authUrl);
   await f.save();
   await f.flag('success');
-  await entered.promise;
+  if (waitForEntry) await entered.promise;
   await f.unflag('success');
-  return { ...f, firstLogin: login, outcomes, resume: resume.resolve };
+  return { ...f, firstLogin: login, outcomes, resume: resume.resolve, entered: entered.promise };
 }
+
+test('joined refresh retries superseded reads before a settled success', { skip }, async () => {
+  type Probe = { signedIn: boolean };
+  class SupersededProbeError extends Error {}
+  let current = true;
+  let exited = false;
+  let calls = 0;
+  const settled = Promise.withResolvers<void>();
+  const result = await refreshJoinedLogin<Probe>({
+    refresh: async () => {
+      calls += 1;
+      if (calls < 3) {
+        throw new SupersededProbeError();
+      }
+      exited = true;
+      current = false;
+      settled.resolve();
+      return { signedIn: true };
+    },
+    isSuperseded: error => error instanceof SupersededProbeError,
+    isExited: () => exited,
+    settled: settled.promise,
+    isCurrent: () => current,
+    isTerminal: status => status.signedIn,
+    merge: status => status,
+  });
+  assert.equal(calls, 3);
+  assert.equal(result.signedIn, true);
+});
+
+test('joined refresh rechecks the settled login state', { skip }, async () => {
+  type Probe = { signedIn: boolean; loginPending?: boolean; loginError?: string };
+  let current = true;
+  let exited = false;
+  let calls = 0;
+  const result = await refreshJoinedLogin<Probe>({
+    refresh: async () => {
+      calls += 1;
+      if (calls === 1) {
+        exited = true;
+        current = false;
+        return { signedIn: false, loginPending: true };
+      }
+      return { signedIn: false, loginError: 'cancelled' };
+    },
+    isSuperseded: () => false,
+    isExited: () => exited,
+    settled: Promise.resolve(),
+    isCurrent: () => current,
+    merge: status => status,
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.loginPending, undefined);
+  assert.equal(result.loginError, 'cancelled');
+});
+
+test('joining login survives credential persistence refresh race', { skip, timeout: 10000 }, async t => {
+  const f = await setup(t, 'none');
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const fetch = globalThis.fetch;
+  let paused = false;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (!paused && request.url.endsWith('/api/v1/workspaces')) {
+      paused = true;
+      entered.resolve();
+      await resume.promise;
+    }
+    return fetch(input, init);
+  });
+  const oldControlKey = randomUUID();
+  try {
+    const firstLogin = await f.login('settings_account_signin');
+    assert.ok(firstLogin.authUrl);
+    await f.save({ controlKey: oldControlKey, runtimeKey: f.runtimeKey() });
+    const joined = f.login('settings_account_signin');
+    await entered.promise;
+    assert.equal(isLoginPending(), true);
+    await f.save({ controlKey: randomUUID(), runtimeKey: f.runtimeKey() });
+    resume.resolve();
+    const status = await joined;
+    assert.equal(status.signedIn, true);
+  } finally {
+    resume.resolve();
+    await cancelPendingLogin();
+  }
+});
 
 test('login refresh: after sign-in and external logout a new login gets a fresh child', { skip, timeout: 10000 }, async t => {
   const f = await holdLoginRefresh(t);
@@ -465,4 +554,138 @@ test('official Link text keeps the native fetch path when a BYOK proxy is config
   });
   assert.equal((await fixture.generate()).content, 'ok');
   assert.deepEqual(dispatchers, [false]);
+});
+
+test('OPEND-7766: stale test-lane profile sends zero requests and does not block launching login for the active test environment', { skip }, async t => {
+  const { readFile } = await import('node:fs/promises');
+  const { AMR_PROFILE_ENDPOINTS } = await import('../shared/link-billing.ts');
+  const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-lane-mismatch-'));
+  const runtime = manageOpenDesignFixture(t, home);
+  const bin = path.join(home, 'vela');
+  const envLog = path.join(home, 'login-api-url.txt');
+  const testEndpoints = AMR_PROFILE_ENDPOINTS.test;
+  const testVela = `#!/bin/sh
+cfg="$AMR_HOME/config.json"
+case "$1" in
+whoami)
+  grep -q new-lane-control "$cfg" 2>/dev/null || exit 1
+  echo 'ID: user-new-lane'
+  exit 0 ;;
+logout) rm -f "$cfg"; exit 0 ;;
+login)
+  printf '%s' "$VELA_API_URL" > "$AMR_HOME/login-api-url.txt"
+  echo "Open this URL to continue: ${testEndpoints.loginUrl.replace('/cloud/login', '')}/mock/$$"
+  while [ ! -f "$AMR_HOME/success" ]; do sleep 0.05; done
+  exit 0 ;;
+*) exit 1 ;;
+esac
+`;
+  runtime.setEnvironment({
+    HOME: home,
+    AMR_HOME: home,
+    OPENTV_AMR_PROFILE: 'test',
+    OPENTV_VELA_BIN: bin,
+    OPENTV_TELEMETRY: '0',
+  });
+  await writeFile(bin, testVela, { mode: 0o700 });
+  await logoutOpenDesign();
+
+  // Seed a stale profile from an old test lane.
+  const cfgPath = path.join(home, 'config.json');
+  await writeFile(cfgPath, JSON.stringify({
+    profiles: {
+      test: {
+        apiUrl: 'https://old-lane.example.invalid',
+        linkUrl: 'https://old-link.example.invalid',
+        controlKey: 'stale-old-lane-key',
+        user: { id: 'old-user' },
+      },
+    },
+  }));
+
+  const seenRequests: Array<{ url: string; auth: string | null }> = [];
+  const ws = {
+    workspaceId: 'ws-new',
+    activeWorkspaceId: 'ws-new',
+    workspaceName: 'New Lane',
+    lifecycleState: 'active',
+    permissions: { canManageBilling: true },
+    workspaceMemberId: 'm1',
+    role: 'owner',
+    workspaceType: 'personal',
+    isDefault: true,
+  };
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    seenRequests.push({ url: req.url, auth: req.headers.get('authorization') });
+    if (req.url === `${testEndpoints.apiUrl}/api/v1/workspaces`) return Response.json({ items: [ws] });
+    if (req.url === `${testEndpoints.apiUrl}/api/v1/workspaces/ws-new/current`) return Response.json(ws);
+    if (req.url === `${testEndpoints.apiUrl}/api/v1/workspaces/ws-new/billing/snapshot`) {
+      return Response.json({ ...ws, wallet: { balanceUsd: '15' }, apiWallet: { enabled: true, balanceUsd: '15' }, plan: { tier: 'free' }, permissions: { canRecharge: true } });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  // Low-level opendesign.getAccountStatus(true) keeps throwing (preserving tests/fixtures/api-environment.ts:144).
+  await assert.rejects(getAccountStatus(true), /do not match/);
+  assert.equal(seenRequests.length, 0);
+
+  // ProviderService / GET /api/account/status returns signedIn=false without sending the stale key anywhere.
+  const studio = await createServer({
+    projectsDir: path.join(home, 'projects'),
+    configPath: path.join(home, 'studio.json'),
+    templatesPath: path.join(home, 'templates.json'),
+    enableWatcher: false,
+    writeRuntimeState: false,
+  });
+  runtime.trackStudio(studio);
+  const statusRes = await studio.app.request('/api/account/status?refresh=true');
+  assert.equal(statusRes.status, 200);
+  const before = (await statusRes.json()) as { account: { signedIn: boolean; error?: string } };
+  assert.equal(before.account.signedIn, false);
+  assert.match(before.account.error ?? '', /do not match/);
+  assert.equal(seenRequests.length, 0);
+
+  // POST /api/account/login recovers from the stale-lane mismatch and launches vela login with the active test VELA_API_URL.
+  const loginRes = await studio.app.request('/api/account/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hookId: 'pricing_modal_signin' }),
+  });
+  assert.equal(loginRes.status, 200);
+  const started = (await loginRes.json()) as { account: { loginPending?: boolean; loginId?: string; error?: string } };
+  assert.equal(started.account.loginPending, true);
+  assert.equal(seenRequests.length, 0);
+  assert.equal(await readFile(envLog, 'utf8'), testEndpoints.apiUrl);
+
+  // Mid-login poll while stale profile is STILL on disk must keep loginPending=true with NO error (prevents poller abort).
+  const midPollRes = await studio.app.request('/api/account/status?refresh=true');
+  assert.equal(midPollRes.status, 200);
+  const midPoll = (await midPollRes.json()) as { account: { signedIn: boolean; loginPending?: boolean; loginId?: string; error?: string } };
+  assert.equal(midPoll.account.signedIn, false);
+  assert.equal(midPoll.account.loginPending, true);
+  assert.equal(midPoll.account.loginId, started.account.loginId);
+  assert.equal(midPoll.account.error, undefined);
+  assert.equal(seenRequests.length, 0);
+
+  // Complete login with a matching profile for the new test lane -> account signs in cleanly.
+  await writeFile(cfgPath, JSON.stringify({
+    profiles: {
+      test: {
+        apiUrl: testEndpoints.apiUrl,
+        linkUrl: testEndpoints.linkUrl,
+        controlKey: 'new-lane-control',
+        user: { id: 'user-new-lane' },
+      },
+    },
+  }));
+  await writeFile(path.join(home, 'success'), '');
+  const deadline = Date.now() + 5000;
+  while (isLoginPending() && Date.now() < deadline) await new Promise(r => setTimeout(r, 30));
+  const afterRes = await studio.app.request('/api/account/status?refresh=true');
+  assert.equal(afterRes.status, 200);
+  const after = (await afterRes.json()) as { account: { signedIn: boolean; workspaceId?: string } };
+  assert.equal(after.account.signedIn, true);
+  assert.equal(after.account.workspaceId, 'ws-new');
+  assert.ok(seenRequests.every(r => !r.url.includes('old-lane.example.invalid') && r.auth !== 'Bearer stale-old-lane-key'));
 });

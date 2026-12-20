@@ -137,6 +137,7 @@ import { queueCopy } from '@/i18n/video-orders';
 import { hasConfiguredByokProvider, isPaidMultimodalPlan } from '@/utils/monetization';
 import { buildWorkspacePath } from '@/router/paths';
 import { isHostChromeMode } from '@/utils/hostChrome';
+import { dockModelLabel, findDockSelection, matchesDockSearch } from './dockModelDisplay';
 import { formatShortModelName } from '@/utils/nodeVisuals';
 import { activeVisualTake, measuredSpecs, outputDuration, requestSpecs } from '@/utils/takeSpecs';
 import { normalizeTrackingModelId, resolveTrackingBillingRoute } from '@shared/tracking-config';
@@ -1081,10 +1082,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       );
       if (localMatch) return localMatch;
     }
-    const candidates = models.filter(model => model.modality === nodeModality &&
-      (!node.data.providerId || model.providerId === node.data.providerId));
-    return candidates.find(model => model.id === modelId) ??
-      candidates.find(model => model.aliases?.some(alias => alias.toLowerCase() === modelId?.toLowerCase()));
+    return findDockSelection(models, nodeModality, modelId, node.data.providerId);
   }, [models, allLocalAgentTextModels, modelId, nodeModality, node.data.providerId, providers, accountStatus]);
   const atlasHasApiKey = useMemo(
     () => providers.some((p) => p.kind === 'atlascloud' && p.enabled && p.hasApiKey),
@@ -1223,7 +1221,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     modelsStatus,
   });
 
-  const shortModelLabel = formatShortModelName(modelId, currentModel ? [currentModel] : []) || (isZh ? '选择模型' : 'Model');
+  const shortModelLabel = dockModelLabel(currentModel, modelId, translations.localMediaLabel, formatShortModelName) || (isZh ? '选择模型' : 'Model');
 
   const filteredLocalAgentModels = useMemo(() => {
     if (modelTab !== 'text') return [];
@@ -1264,12 +1262,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     const list = (modelTab === 'text' ? textModels : models).filter((m) => {
       if (m.modality !== modelTab) return false;
       if (strictVideoMode && m.modality === 'video' && !modelSupportsMode(m, 'video', strictVideoMode)) return false;
-      if (!q) return true;
-      return (
-        m.displayName.toLowerCase().includes(q) ||
-        m.id.toLowerCase().includes(q) ||
-        (m.description ?? '').toLowerCase().includes(q)
-      );
+      return !q || matchesDockSearch(m, q);
     });
     return [...list].sort((a, b) => {
       const availDiff = Number(!isModelAvailable(a)) - Number(!isModelAvailable(b));

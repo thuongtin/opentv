@@ -10,13 +10,12 @@ import { WorkflowExecutor } from '../../server/workflows/executor.ts';
 import { HttpJobs } from '../../server/workflows/http-jobs.ts';
 import * as startup from '../../server/desktop-startup.ts';
 
-test('sidecar activity strips job content, filters children and understands remake progress', () => {
+test('sidecar activity strips job content, filters children and ignores unknown progress', () => {
   const job = { id: 'one', status: 'running', progress: 20, message: 'private', kind: 'export' };
   const activity = payload => startup.desktopActivity({ type: 'job:progress', payload });
   assert.deepEqual(activity({ job }), { type: 'opentv:activity', id: 'one', status: 'running', progress: 20 });
   assert.equal(activity({ job: { ...job, workflowJobId: 'workflow' } }), undefined);
-  assert.deepEqual(activity({ remakeJob: { ...job, completedUnits: 1, totalUnits: 4 } }),
-    { type: 'opentv:activity', id: 'one', status: 'running', progress: 25 });
+  assert.equal(activity({}), undefined);
 });
 
 test('attachment preparation and context compaction do not announce a finished user task', () => {

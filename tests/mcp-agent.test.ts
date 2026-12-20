@@ -252,14 +252,14 @@ exec sleep 30
     });
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const results: unknown[] = [];
-    await startLogin({ onFinish: ({ outcome, error }) => results.push({ outcome, error }) });
+    await startLogin({ onFinish: ({ outcome, error, diagnostics }) => results.push({ outcome, error, source: diagnostics?.auth_stop_source }) });
     assert.ok(isLoginPending());
     t.mock.timers.tick(299_999);
     assert.ok(isLoginPending());
     t.mock.timers.tick(1);
     assert.equal(isLoginPending(), false);
     cancelPendingLogin();
-    assert.deepEqual(results, [{ outcome: 'timeout', error: 'timeout' }]);
+    assert.deepEqual(results, [{ outcome: 'timeout', error: 'timeout', source: 'login_deadline' }]);
   });
 
   for (const transport of ['stdio', 'http'] as const) {
@@ -342,7 +342,7 @@ exec sleep 30
           const { error } = await call('opentv_account_login', true);
           assert.match(error, /vela/);
           assert.equal(/Timed out|超时/.test(error), scenario === 'silent');
-          assert.equal((await status()).pending, false);
+          assert.deepEqual(await status(), { signedIn: false, mode: 'none', pending: false, loginError: scenario === 'silent' ? 'timeout' : scenario === 'rejected' ? 'invalid_authorization_url' : 'runtime' });
           await assertStopped();
           await rm(path.join(home, scenario));
         }

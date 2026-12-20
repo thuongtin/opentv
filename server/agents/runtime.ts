@@ -1,7 +1,7 @@
 import { BRAND } from '../../shared/brand.ts';
 import { codexBearer, registerTurn, turnEnvironment, turnHeaders } from '../local-auth.ts';
 import { buildExternalAgentEnv } from './environment.ts';
-import { runCommand, spawnManaged as spawn, stopChild } from '../child-processes.ts';
+import { spawnManaged as spawn, stopAndCloseChild } from '../child-processes.ts';
 import { currentTextTarget, describeTextTarget, type TextRoute } from './text-target.ts';
 import { hasTextHistory, type CreateSessionInput, type UpdateAgentSessionPatch } from '../../shared/agent-session-utils.ts';
 import { activeCharge, chargeDetail, chargeScope, chargeSnapshot, withOriginalSettings, type ChargeSnapshot } from './charge.ts';
@@ -18,7 +18,7 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
 import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
 import { fileURLToPath } from 'node:url';
-import { parseDocument } from 'yaml';
+import { missingDshProvider, writeDshModelPatch } from './dsh-model.ts';
 import { WORKFLOW_TEMPLATE_CATEGORIES } from '../../shared/types.ts';
 import type {
   AgentApproval,
@@ -121,10 +121,11 @@ import { AgentSettingsConflict, compactDecisions, resolveTurnDecisions } from '.
 import { canvasWrites, computeStructuralCanvasRevision, TurnGuard } from './turn-guard.ts';
 import { portraitChecks, summarizeNode } from './model-context.ts';
 import { buildTurnContext, TURN_GUIDANCE } from './turn-context.ts';
-import { buildDshHeadlessArgs, parseDshOutputLine } from './dsh-recovery.ts';
+import { dshFailure } from './dsh-errors.ts';
+import { DshTurn } from './dsh-turn.ts';
+import { buildDshHeadlessArgs } from './dsh-recovery.ts';
 import { resolveTrackingBillingRoute, type TrackingBillingRoute } from '../../shared/tracking-config.ts';
 import type { OpenTvTracker, RequestTrackingContext } from '../tracking.ts';
-
 function parseAgentModelTracking(rawModelId?: string) {
   const trimmed = rawModelId?.trim();
   if (!trimmed || trimmed === 'default') return {};
@@ -134,14 +135,12 @@ function parseAgentModelTracking(rawModelId?: string) {
   const parsed = agentModelRequest(trimmed);
   return { modelId: parsed.model, modelProvider: parsed.providerId };
 }
-
 export class TurnInProgressError extends Error {}
 export class SessionProviderMismatchError extends Error {
   constructor() {
     super('Select the new model and open a blank conversation before sending.');
   }
 }
-
 function runKey(projectId: string, sessionId: string) {
   return JSON.stringify([projectId, sessionId]);
 }
@@ -991,57 +990,8 @@ async function oneShotInvocation(bin: string, args: string[]) {
   return agentInvocation(bin, args);
 }
 
-function missingDshProvider() {
-  return new AgentTurnError('dsh_missing_provider', 'DSH is missing agent-default-model.provider. Select provider/model.');
-}
-
-async function writeDshModelPatch(
-  args: string[], projectDir: string, patch: string, modelId: string,
-  bin: string, env: NodeJS.ProcessEnv, signal: AbortSignal,
-) {
-  const [prefix, ...rest] = modelId.split('/');
-  const id = 'agent-default-model';
-  const flag = args.indexOf('--patch');
-  try {
-    // A configured Cordis overlay can also contain plugin registrations.
-    // Preserve its operations and never modify the user's original file.
-    const source = flag < 0 ? '[]' : await readFile(path.resolve(projectDir, args[flag + 1]), 'utf8');
-    const document = parseDocument(source, { logLevel: 'silent' });
-    if (document.errors.length) throw new Error();
-    const entries: unknown = document.toJS();
-    if (!Array.isArray(entries)) throw new Error();
-    const existing = entries.findLast(entry => entry?.id === id);
-    let provider: unknown = rest.length ? prefix : existing?.config?.provider;
-    if (!rest.length && provider == null) {
-      // Cordis replaces the whole config. Ask DSH to compose bundle, profile
-      // and home layers without booting the agent or passing the user prompt.
-      const command = await oneShotInvocation(bin, ['--profile', args[1], '--dump-config']);
-      const { stdout } = await runCommand(command.bin, command.args, {
-        cwd: projectDir, env: { ...env, ...command.spawnOptions?.env }, signal, timeout: 10_000, windowsHide: true,
-      });
-      const profile = parseDocument(stdout, { logLevel: 'silent' });
-      if (profile.errors.length) throw new Error();
-      const rows = profile.toJS();
-      if (!Array.isArray(rows)) throw new Error();
-      provider = rows.findLast(row => row?.id === id)?.config?.provider;
-    }
-    if (typeof provider !== 'string' || !provider.trim()) throw missingDshProvider();
-    const config = { provider, model: rest.length ? rest.join('/') : modelId };
-    if (existing) existing.config = { ...existing.config, ...config };
-    else entries.push({ id, config });
-    await writeFile(patch, JSON.stringify(entries), { mode: 0o600 });
-  } catch (error) {
-    signal.throwIfAborted();
-    if (error instanceof AgentTurnError) throw error;
-    // A config dump or YAML diagnostic may contain private settings.
-    throw new AgentTurnError('dsh_config_error', 'Check the DSH installation, profile, OPENTV_DSH_PATCH and temporary directory.');
-  }
-  if (flag < 0) args.splice(-1, 0, '--patch', patch);
-  else args[flag + 1] = patch;
-}
-
 function cliFailureSummary(agentId: string, diagnostic: string): string {
-  if (agentId === 'dsh' && /MISSING_CREDENTIAL|DEEPSEEK_API_KEY/i.test(diagnostic)) {
+  if (agentId === 'dsh' && diagnostic === 'missing_credential') {
     return `DeepSeek Harness 缺少凭据。请在启动 ${BRAND.displayName} 的环境中设置 DEEPSEEK_API_KEY，重启 ${BRAND.displayName} 后重试。`;
   }
   if (agentId === 'hermes' && /--toolsets/i.test(diagnostic)) {
@@ -1309,6 +1259,7 @@ export function buildAcpMcpServers(options: BuildAcpMcpServersOptions): AcpMcpSe
 
 type DeletedNode = { canvasId: string; node: CanvasNode; edges: CanvasEdge[] };
 
+let dshIdleTimeoutSecondsForTests: number | undefined; export function setDshIdleTimeoutForTests(seconds: number | undefined) { dshIdleTimeoutSecondsForTests = seconds; }
 export class AgentRuntime {
   private readonly autoDetect: () => boolean;
   readonly projectStore: ProjectStore;
@@ -3978,13 +3929,15 @@ ${choiceHint}
     abortSignal: AbortSignal,
     callbacks: ProviderAdapterCallbacks,
     localImagePaths: string[] = [],
+    hasCompletedTool: () => boolean = () => false,
   ): Promise<void> {
     const canonicalAgentId = resolveAgentIdAlias(session.agentId);
     const bin = await resolveDiscoveredAgentBinary(canonicalAgentId, this.autoDetect);
     const selectedAgent = async () => (await discoverLocalAgents(this.autoDetect() ? {} : { only: canonicalAgentId }))
       .find(agent => agent.id === canonicalAgentId);
     if (!bin) {
-      throw new Error(`未检测到本地 CLI "${canonicalAgentId}"，请确认已安装并在 PATH 中，或切换为 ${BRAND.displayName} 原生智能体。`);
+      const message = `未检测到本地 CLI "${canonicalAgentId}"，请确认已安装并在 PATH 中，或切换为 ${BRAND.displayName} 原生智能体。`;
+      throw canonicalAgentId === 'dsh' ? dshFailure('cli_unavailable', message) : new Error(message);
     }
     const agentDef = getBuiltinAgentDef(canonicalAgentId);
     const modelId = session.modelId && session.modelId !== 'default' ? session.modelId : undefined;
@@ -4045,7 +3998,8 @@ ${choiceHint}
         await callbacks.onModelResolved?.(switchedModel);
       } else if (effectiveNonDefaultModel && agentInfo?.models.length &&
           !agentInfo.models.includes(effectiveNonDefaultModel)) {
-        throw new Error('当前 Agent 的模型列表已更新，请确认所选模型后重新发送。');
+        const message = '当前 Agent 的模型列表已更新，请确认所选模型后重新发送。';
+        throw canonicalAgentId === 'dsh' ? dshFailure('config_error', message) : new Error(message);
       }
       const { args, env } = buildLocalCliInvocation({
         agentId: canonicalAgentId, mode: session.mode, modelId: effectiveNonDefaultModel,
@@ -4063,19 +4017,22 @@ ${choiceHint}
           env.HERMES_HOME = profile.home;
         }
         if (canonicalAgentId === 'dsh' && effectiveNonDefaultModel) {
-          patchDir = await mkdtemp(path.join(tmpdir(), 'opentv-dsh-'));
+          patchDir = await mkdtemp(path.join(tmpdir(), 'opentv-dsh-')).catch(() => {
+            throw dshFailure('config_error', 'Check the DSH temporary directory.');
+          });
           const patch = path.join(patchDir, 'model.patch.yml');
           await writeDshModelPatch(args, projectDir, patch, effectiveNonDefaultModel, bin, env, abortSignal);
         }
-        const command = await oneShotInvocation(bin, args);
+        const dsh = canonicalAgentId === 'dsh' ? new DshTurn() : undefined;
+        const launchError = () => dshFailure('launch_error', 'Could not launch the DSH CLI.');
+        const command = await oneShotInvocation(bin, args).catch(error => {
+          throw dsh ? launchError() : error;
+        });
         abortSignal.throwIfAborted();
         const msgId = randomUUID();
         let fullText = '';
         await new Promise<void>((resolve, reject) => {
-          const failure = (diagnostic: string) =>
-            canonicalAgentId === 'dsh' && diagnostic.includes('$.provider missing required value')
-              ? missingDshProvider()
-              : new Error(cliFailureSummary(canonicalAgentId, diagnostic));
+          const failure = (diagnostic: string) => dsh ? launchError() : new Error(cliFailureSummary('hermes', diagnostic));
           let child;
           try {
             child = spawn(command.bin, command.args, {
@@ -4090,45 +4047,41 @@ ${choiceHint}
           }
           let buf = '';
           let stderr = '';
-          let lastErr = '';
-          let missingCredential = false;
+          let hermesCredential = false;
           let settled = false;
-          const idleSeconds = DEFAULT_MCP_TOOL_TIMEOUT_SEC + 60;
+          const idleSeconds = dshIdleTimeoutSecondsForTests ?? (DEFAULT_MCP_TOOL_TIMEOUT_SEC + 60);
           const timeout = setTimeout(() => {
             if (settled) return;
             settled = true;
-            void stopChild(child);
-            reject(new Error(`No progress for ${idleSeconds}s. Check job status before retrying.`));
+            const message = `${dsh && fullText.trim() ? 'DSH response incomplete. ' : ''}No progress for ${idleSeconds}s. Check job status before retrying.`;
+            abortSignal.removeEventListener('abort', onAbort);
+            void stopAndCloseChild(child).then(
+              () => reject(dsh ? dshFailure('timeout', message) : new Error(message)), reject,
+            );
           }, idleSeconds * 1000);
           timeout.unref();
           const onAbort = () => {
             clearTimeout(timeout);
-            try {
-              void stopChild(child);
-            } catch {
-              // ignore
-            }
-            if (!settled) {
-              settled = true;
-              reject(new Error('Agent conversation stopped'));
-            }
+            if (settled) return;
+            settled = true;
+            void stopAndCloseChild(child).then(
+              () => reject(new Error('Agent conversation stopped')), reject,
+            );
           };
           abortSignal.addEventListener('abort', onAbort, { once: true });
           const handleLine = (line: string) => {
-            if (canonicalAgentId === 'hermes') {
+            if (settled) return;
+            if (!dsh) {
               fullText += line + '\n';
               return;
             }
-            const parsed = parseDshOutputLine(line);
+            const parsed = dsh.line(line);
             if (parsed.kind === 'delta' && parsed.text) {
               // A final snapshot can repeat the answer already streamed as deltas.
               if (parsed.snapshot && fullText.trimEnd() === parsed.text.trimEnd()) return;
               fullText += parsed.text;
               void callbacks.onStatus('streaming');
               void callbacks.onMessageDelta(msgId, parsed.text);
-            } else if (parsed.kind === 'error' && parsed.text) {
-              lastErr = parsed.text;
-              missingCredential ||= /MISSING_CREDENTIAL|DEEPSEEK_API_KEY/i.test(lastErr);
             }
           };
           child.stdout.setEncoding('utf8');
@@ -4142,9 +4095,12 @@ ${choiceHint}
           });
           child.stderr.setEncoding('utf8');
           child.stderr.on('data', (chunk: string) => {
-            const diagnostic = stderr + chunk;
-            missingCredential ||= /MISSING_CREDENTIAL|DEEPSEEK_API_KEY/i.test(diagnostic);
-            stderr = diagnostic.slice(-8000);
+            if (dsh) dsh.stderr(chunk);
+            else {
+              const diagnostic = stderr + chunk;
+              hermesCredential ||= /MISSING_CREDENTIAL|DEEPSEEK_API_KEY/i.test(diagnostic);
+              stderr = diagnostic.slice(-8000);
+            }
           });
           child.once('error', (err) => {
             clearTimeout(timeout);
@@ -4160,8 +4116,18 @@ ${choiceHint}
             if (settled) return;
             if (buf.trim()) handleLine(buf);
             settled = true;
-            if (code !== 0 || (lastErr && !fullText.trim())) {
-              reject(failure(missingCredential ? 'MISSING_CREDENTIAL' : `${lastErr}\n${stderr}`));
+            const reason = dsh?.failure(code, Boolean(fullText.trim()), hasCompletedTool());
+            if (reason) {
+              const error = reason === 'missing_provider' ? missingDshProvider() :
+                dshFailure(reason, reason === 'empty_output' ? 'DSH exited without a response or completed tool.' :
+                  cliFailureSummary('dsh', reason));
+              if (fullText.trim()) error.message = 'DSH response incomplete. ' + error.message;
+              reject(error);
+              return;
+            }
+            if (dsh) fullText = dsh.answer(fullText);
+            if (!dsh && code !== 0) {
+              reject(failure(hermesCredential ? 'MISSING_CREDENTIAL' : stderr));
               return;
             }
             void Promise.resolve(
@@ -5301,7 +5267,7 @@ ${choiceHint}
         abortController.signal.addEventListener('abort', revoke, { once: true });
         try {
           await this.runLocalCliTurn(turn, context.projectDir, context.turn, instructions, url.href,
-            context.switchedModel, abortController.signal, callbacks);
+            context.switchedModel, abortController.signal, callbacks, [], () => context.guard.progress.hasSuccessfulTool);
         } finally {
           revoke();
           abortController.signal.removeEventListener('abort', revoke);
@@ -5381,7 +5347,10 @@ ${choiceHint}
       session.approvals = undefined;
       session.lastTurnDurationMs = Math.max(0, Date.now() - turnStartedAt);
       session.messages = session.messages.map((m) =>
-        m.status === 'streaming' ? { ...m, status: 'completed', streaming: false } : m,
+        m.status === 'streaming' ? {
+          ...m, status: 'completed', streaming: false,
+          ...(agentId === 'dsh' && m.role === 'assistant' ? { phase: 'partial_answer' as const } : {}),
+        } : m,
       );
       session.updatedAt = new Date().toISOString();
       await this.saveSession(session);
