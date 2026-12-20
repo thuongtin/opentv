@@ -1,3 +1,4 @@
+import { sidecarErrno } from '../shared/sidecar-errno.ts';
 import { loopbackFetch } from './loopback-fetch.ts';
 import { faultSummary, type sidecarFaults } from '../shared/desktop-fault.ts';
 import type { DiagnosticEvent } from './diagnostics.ts';
@@ -26,7 +27,9 @@ export function desktopFault(reason: typeof sidecarFaults[number], error: unknow
   // to flush, but never let an unresponsive parent prevent termination.
   return new Promise<void>(resolve => {
     const timeout = setTimeout(resolve, 200);
-    send({ type: 'fault', reason, fault: faultSummary(error) }, () => {
+    const errno = reason === 'startup_failed' && error instanceof Error
+      ? sidecarErrno(Object.getOwnPropertyDescriptor(error, 'code')?.value) : undefined;
+    send({ type: 'fault', reason, fault: faultSummary(error), ...(errno && { errno }) }, () => {
       clearTimeout(timeout);
       resolve();
     });

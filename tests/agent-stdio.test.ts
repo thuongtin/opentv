@@ -133,3 +133,43 @@ test('ordinary stdio remains standalone and malformed Studio bindings fail close
     assert.throws(() => studioTurnEndpoint(raw), /Invalid Studio/);
   }
 });
+
+test('stdio EOF closes a pending panel mutation without replay', { timeout: 30000 }, async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'opentv-panel-'));
+  const started = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
+  let calls = 0;
+  const server = createHttpServer((req, res) => {
+    req.resume();
+    req.once('end', () => {
+      calls++;
+      res.once('close', disconnected.resolve);
+      started.resolve();
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const child = spawn(process.execPath, ['--experimental-strip-types', 'mcp/index.ts'], {
+    env: {
+      HOME: home, USERPROFILE: home, OPENTV_HOME: home, OPENTV_HOST: 'dsh', OPENTV_TELEMETRY: '0',
+      OPENTV_SERVER_URL: 'http://127.0.0.1:' + address.port,
+    },
+  });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill();
+    server.closeAllConnections();
+    server.close();
+    await closed;
+    await rm(home, { recursive: true, force: true });
+  });
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call',
+    params: { name: 'opentv_import_asset', arguments: { projectId: 'p', assetRelativePath: 'assets/test.txt' } },
+  }) + '\n');
+  await started.promise;
+  child.stdin.end();
+  await disconnected.promise;
+  assert.equal(calls, 1);
+});

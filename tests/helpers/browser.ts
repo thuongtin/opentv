@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, type TestContext } from 'node:test';
 import puppeteer, { type Browser, type BrowserContext, type LaunchOptions, type Page } from 'puppeteer-core';
+import { OPENTV_PRISM_PUBLIC_ORIGIN } from '../../shared/prism-templates.ts';
 
 // node:test runs each file in a fresh process. Keep the browser's home and
 // profile alive across fixture teardown, including after an unexpected disconnect.
@@ -84,15 +85,53 @@ function observe(page: Page, errors: string[]) {
 }
 
 export function resolveChromeBinary(): string | null {
+  const platform = process.platform;
+  const executableNames = platform === 'win32'
+    ? ['chrome.exe']
+    : platform === 'darwin'
+      ? ['Google Chrome for Testing', 'Google Chrome', 'Chromium']
+      : ['chrome'];
   const candidates = [
     baseEnv.CHROME_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/Chromium',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
+    ...(platform === 'darwin'
+      ? [
+          '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          '/Applications/Chromium.app/Contents/MacOS/Chromium',
+        ]
+      : platform === 'win32'
+        ? [
+            join(baseEnv.PROGRAMFILES ?? 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
+            join(baseEnv['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe'),
+          ]
+        : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']),
   ].filter((v): v is string => Boolean(v));
-  return candidates.find((p) => existsSync(p)) ?? null;
+  const findInDirectory = (directory: string): string | undefined => {
+    try {
+      const entries = readdirSync(directory, { recursive: true, withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !executableNames.includes(entry.name)) continue;
+        const parent = 'parentPath' in entry && typeof entry.parentPath === 'string' ? entry.parentPath : directory;
+        return join(parent, entry.name);
+      }
+    } catch {
+      // fail-open: a missing or unreadable browser candidate should not block fallback discovery.
+    }
+    return undefined;
+  };
+  for (const candidate of candidates) {
+    try {
+      if (!existsSync(candidate)) continue;
+      const stats = statSync(candidate);
+      if (stats.isFile() && executableNames.includes(candidate.split(/[\\/]/).pop() ?? '')) return candidate;
+      if (!stats.isDirectory()) continue;
+      const binary = findInDirectory(candidate);
+      if (binary) return binary;
+    } catch {
+      // fail-open: a candidate can disappear during lookup, so continue with fallback paths.
+    }
+  }
+  return null;
 }
 
 export type TestBrowser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -107,6 +146,18 @@ export async function launchBrowser(t: TestContext, options: LaunchOptions) {
   async function createBrowserContext() {
     const context = await browser.createBrowserContext();
     contexts.push(context);
+    // Home fetches live campaigns directly, bypassing the offline server fixture.
+    // Puppeteer's launch blocklist conflicts with page.setOfflineMode().
+    const newPage = context.newPage.bind(context);
+    context.newPage = async () => {
+      const page = await newPage();
+      const session = await page.createCDPSession();
+      await session.send('Network.enable');
+      await session.send('Network.setBlockedURLs', {
+        urlPatterns: [{ urlPattern: `${OPENTV_PRISM_PUBLIC_ORIGIN}/resources/*/channels/default/*`, block: true }],
+      });
+      return page;
+    };
     if (artifacts) context.on('targetcreated', target => {
       void target.page().then(page => { if (page) observe(page, errors); }).catch(() => {});
     });

@@ -21,6 +21,17 @@ function dumpTime(dir: string, start: number, end: number) {
   return latest;
 }
 
+// Treat the marker as untrusted, including reasons from other versions.
+function endReason({ state, endReason: reason }: Session, dump: number) {
+  if (state === 'exited') {
+    return reason === 'app_quit' || reason === 'windows_session_end' || reason === 'power_shutdown' ? reason : 'unknown';
+  }
+  if (state === 'crashed') {
+    return reason === 'renderer_crash' || reason === 'renderer_oom' ? reason : 'renderer_unknown';
+  }
+  return dump ? 'crash_dump' : 'unclean';
+}
+
 export function sessionEnd(previous: Session, userData: string, start: number) {
   const crashpad = path.join(userData, 'Crashpad');
   const upload = previous.release_channel === 'stable' ? 'upload-stable' : 'upload-candidate-prod';
@@ -34,6 +45,7 @@ export function sessionEnd(previous: Session, userData: string, start: number) {
   const duration = dump ? Math.round(dump - previous.startedAt) : clean || renderer ? previous.durationMs : undefined;
   return {
     status: clean ? 'exited' : renderer || dump ? 'crashed' : 'abnormal',
+    end_reason: endReason(previous, dump),
     process_role: clean ? 'main' : renderer ? 'renderer' : 'unknown',
     session_duration_ms: typeof duration === 'number' && Number.isSafeInteger(duration) && duration >= 0 ? duration : null,
     ...(typeof id === 'string' && /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/.test(id) && { incident_id: id }),

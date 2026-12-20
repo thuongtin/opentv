@@ -26,6 +26,7 @@ export function guardRenderer(win: BrowserWindow, options: {
   afterCanvasSave: ReturnType<typeof guardCanvasLeave>;
   hung: (since: number) => void;
   reload: () => void;
+  crashDuringClose: (reason: 'crashed' | 'oom', exitCode: number) => void;
   crashed: (reason: string, exitCode: number, pause: boolean) => void;
 }) {
   const contents = win.webContents;
@@ -84,10 +85,18 @@ export function guardRenderer(win: BrowserWindow, options: {
   win.on('unresponsive', promptIfHung);
   contents.on('render-process-gone', (_event, details) => {
     reset();
-    if (!active()) return;
+    if (disposed || win.isDestroyed() || win.webContents !== contents) return;
     if (forced) {
       forced = false;
-      options.reload();
+      if (options.active()) options.reload();
+      return;
+    }
+    // Closing disables recovery, but a live renderer can still crash while
+    // the app drains. Teardown kills are not evidence of a crash.
+    if (!options.active()) {
+      if (details.reason === 'crashed' || details.reason === 'oom') {
+        options.crashDuringClose(details.reason, details.exitCode);
+      }
       return;
     }
     // Electron also reports external termination (including SIGKILL) as

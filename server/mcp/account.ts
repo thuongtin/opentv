@@ -1,3 +1,4 @@
+import { LOGIN_ERRORS } from '../../shared/account-login.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { KeychainUnavailableError } from '../providers/desktop-secrets.ts';
 import { authorizationUrl, isLoginPending } from '../providers/opendesign.ts';
@@ -55,7 +56,11 @@ export async function accountResult(deps: McpDeps, login: boolean) {
 
   if (account.credentialError) throw new KeychainUnavailableError();
   const summary = accountSummary(account.signedIn, configured);
-  if (!login) return summary;
+  const reason = account.loginError;
+  if (!login) {
+    return !summary.signedIn && !summary.pending && account.connectorInstalled && reason && LOGIN_ERRORS.includes(reason)
+      ? { ...summary, loginError: reason } : summary;
+  }
   if (summary.signedIn) {
     return { ...summary, message: zh ? '已登录 OpenDesign。' : 'Already signed in to OpenDesign.' };
   }
@@ -64,7 +69,13 @@ export async function accountResult(deps: McpDeps, login: boolean) {
       ? '未找到本地 vela。请安装 @powerformer/vela-cli 后重试。'
       : 'Local vela was not found. Install @powerformer/vela-cli and retry.');
   }
-  if (account.error === 'timeout') {
+  if (reason === 'cancelled') {
+    throw new Error('Vela authorization was cancelled. Call opentv_account_login to start again.');
+  }
+  if (reason === 'network_error') {
+    throw new Error('The vela authorization request failed. Check your connection and retry opentv_account_login.');
+  }
+  if (reason === 'timeout' || account.error === 'timeout') {
     throw new Error(zh
       ? '等待 vela 授权链接超时，请重试 opentv_account_login。'
       : 'Timed out waiting for the vela authorization link. Retry opentv_account_login.');

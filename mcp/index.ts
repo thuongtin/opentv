@@ -60,6 +60,7 @@ async function main(): Promise<void> {
     process.exit(0);
   };
 
+  process.stdin.once('end', () => void server.close());
   process.once('SIGINT', () => void shutdown());
   process.once('SIGTERM', () => void shutdown());
 

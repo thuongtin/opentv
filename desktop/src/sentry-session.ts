@@ -56,7 +56,8 @@ export function sessionHealth(dir: string, release: string, channel: string, sen
       });
     },
     error(fatal: boolean) {
-      if (!current) return;
+      // The reporter still sends late faults as events. Do not reopen a closed session.
+      if (!current || current.end) return;
       current.errors++;
       current.crashed ||= fatal;
       persist(file, current);

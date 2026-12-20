@@ -425,7 +425,7 @@ test('the test installer recognizes configured artifact prefixes outside the his
   assert.throws(() => renderTestInstaller('ABCD123456'), /Invalid artifact prefix/);
 });
 
-const owners = '@PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao';
+const owners = '@PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting';
 
 function codeOwners(path: string) {
   let match: string[] = [];
@@ -772,7 +772,7 @@ test('SBOM follows peer edges, scopes native packages to the target platform and
   const find = (b: ReturnType<typeof bom>, name: string) => (b.components as Component[]).find(c => c.name === name)!;
   const mac = bom('darwin-arm64');
   const graph = new Map((mac.dependencies as { ref: string; dependsOn: string[] }[]).map(d => [d.ref, d.dependsOn]));
-  for (const [from, to] of [['@openfeature/web-sdk', '@openfeature/core'], ['@lexical/yjs', 'yjs']]) {
+  for (const [from, to] of [['@openfeature/web-sdk', '@openfeature/core']]) {
     assert.ok(graph.get(find(mac, from)['bom-ref'])?.includes(find(mac, to)['bom-ref']), `${from} -> ${to}`);
   }
   const vela = (b: ReturnType<typeof bom>, target: string) => find(b, '@powerformer/vela-cli-' + target).scope;

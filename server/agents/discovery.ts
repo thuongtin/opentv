@@ -1729,7 +1729,7 @@ async function probeBuiltinAgent(
     noteExec(verRes);
     noteExec(help);
     version = parseVersion(verRes.text);
-    if (/MISSING_CREDENTIAL/i.test(help.text)) auth = 'missing';
+    if (/^(?:dsh: )?MISSING_CREDENTIAL(?:$|:)/m.test(help.text)) auth = 'missing';
   } else {
     const helpPromise = safeExec(binPath, [...(def.startArgs ?? []), '--help'], helpTimeout, signal);
     const applyHelp = (help: SafeExecResult) => {
@@ -2242,6 +2242,12 @@ export async function inspectLocalAgent(
 ): Promise<LocalAgentInfo> {
   const resolvedId = resolveAgentIdAlias(agentId);
   let entry = pendingInspect.get(resolvedId);
+  // Drain the abandoned probe's cache writes before sharing a fresh retry.
+  while (entry?.controller.signal.aborted && !options?.signal?.aborted) {
+    await Promise.allSettled([entry.promise]);
+    if (options?.signal?.aborted) return entry.promise;
+    entry = pendingInspect.get(resolvedId);
+  }
 
   if (!entry) {
     const controller = new AbortController();
@@ -2280,10 +2286,7 @@ export async function inspectLocalAgent(
         else cachedAgents.binMap.delete(mergedInfo.id);
       }
       return mergedInfo;
-    })().finally(() => {
-      pendingInspect.delete(resolvedId);
-    });
-
+    })().finally(() => pendingInspect.delete(resolvedId));
     entry = { promise: trackDiscovery(run), controller, waiters: 0 };
     pendingInspect.set(resolvedId, entry);
   }
@@ -2303,11 +2306,8 @@ export async function inspectLocalAgent(
   const callerSignal = options?.signal;
   const onAbort = () => detach(true);
   if (callerSignal) {
-    if (callerSignal.aborted) {
-      onAbort();
-    } else {
-      callerSignal.addEventListener('abort', onAbort, { once: true });
-    }
+    if (callerSignal.aborted) onAbort();
+    else callerSignal.addEventListener('abort', onAbort, { once: true });
   }
 
   return activeEntry.promise.finally(() => {

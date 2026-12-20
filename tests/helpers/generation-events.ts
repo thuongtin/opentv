@@ -1,3 +1,6 @@
+import type { TestContext } from 'node:test';
+import { OpenTvTracker } from '../../server/tracking.ts';
+import { GenerationTrace } from '../../server/generation-tracking.ts';
 import assert from 'node:assert/strict';
 import { waitForCondition, type startMockCollector } from './tracking-collector.ts';
 
@@ -43,5 +46,28 @@ export function assertExportPairs(events: Events, count: number, workId: string)
     const end = ends.find(e => e.properties?.export_id === id);
     assert.ok(end);
     assert.equal(start.properties?.caller, end.properties?.caller);
+  }
+}
+
+export function assertLocalDiagnostics(t: TestContext) {
+  const tracker = new OpenTvTracker({ spmA: null });
+  const capture = t.mock.method(tracker, 'capture');
+  for (const nodeType of ['image', 'video', 'audio']) {
+    for (const provider of ['local', 'local-agent', 'local-minimax-h3', 'local-h3', 'comfyui', 'sculta', 'atlascloud']) {
+      for (const outcome of ['success', 'failure', 'cancelled'] as const) {
+        const trace = new GenerationTrace(tracker, { nodeType });
+        const localFrame = provider === 'local';
+        trace.localEngine = 'private-path' as never;
+        const error = Object.assign(new Error('ENOENT private-path'), { source: 'private-path' });
+        trace.finish({ modelProvider: localFrame ? undefined : provider,
+          model: localFrame ? 'local:previous-frame' : undefined, error, outcome });
+        const props = capture.mock.calls.at(-1)!.arguments[1]!;
+        const local = provider !== 'atlascloud';
+        assert.equal(props.billing_route, local ? 'local' : 'byok');
+        assert.equal(props.local_engine, undefined);
+        assert.equal(props.local_failure_source, local && outcome === 'failure' ? 'unknown' : undefined);
+        assert.ok(!JSON.stringify(props).includes('private-path'));
+      }
+    }
   }
 }

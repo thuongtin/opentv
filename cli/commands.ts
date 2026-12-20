@@ -31,7 +31,8 @@ import {
 } from './args.ts';
 import { CliClient } from './client.ts';
 import { clearProjectBinding, readProjectBinding, resolveProjectCanvas, writeProjectBinding } from './context.ts';
-import { openStudioCanvas, openUrlInBrowser, type OpenStudioView } from './open.ts';
+import { loginCommand } from './login.ts';
+import { openStudioCanvas, type OpenStudioView } from './open.ts';
 import { checkClientUpdate } from './update-check.ts';
 
 export interface CommandRuntime {
@@ -657,65 +658,7 @@ export async function dispatchCommand(
       });
     }
 
-    case 'login': {
-      const explicitNoWait = hasFlag(parsed, 'no-wait');
-      const wait = hasFlag(parsed, 'wait', 'no-wait')
-        ? getBoolFlag(parsed, 'wait', false)
-        : rt.client.mode === 'local';
-      if (!wait && explicitNoWait && rt.client.mode === 'local') {
-        throw new CliError(
-          'LOGIN_WAIT_REQUIRED',
-          `\`opentv login --no-wait\` requires a running ${BRAND.displayName} Studio server; in local mode the login session exits when the CLI exits.`,
-          {
-            exitCode: CLI_EXIT.USAGE,
-            hint: 'Run `opentv login --wait` (or omit `--no-wait`) to complete browser login locally.',
-          },
-        );
-      }
-      const shouldOpenBrowser = getBoolFlag(parsed, 'open', true);
-      const timeoutSec = getNumberFlag(parsed, 'timeout') ?? 180;
-      const loginRes = await rt.client.callTool<{
-        signedIn?: boolean;
-        pending?: boolean;
-        authUrl?: string;
-        message?: string;
-      }>('opentv_account_login', {});
-      if (loginRes.signedIn) {
-        return { ...loginRes, waited: false };
-      }
-      if (
-        loginRes.authUrl &&
-        shouldOpenBrowser &&
-        !rt.env.CI &&
-        !rt.env.NODE_TEST_CONTEXT
-      ) {
-        openUrlInBrowser(loginRes.authUrl);
-      }
-      if (!wait) {
-        return { ...loginRes, waited: false };
-      }
-      if (loginRes.authUrl) {
-        await rt.writeStderr(`Open this URL in your browser to sign in: ${loginRes.authUrl}\n`);
-      }
-      const deadline = Date.now() + Math.max(5, timeoutSec) * 1000;
-      let latest: Record<string, unknown> = loginRes;
-      while (Date.now() < deadline) {
-        await delay(2_000);
-        latest = await rt.client.callTool('opentv_account_status', {});
-        if (latest.signedIn) {
-          return { ...latest, waited: true };
-        }
-        if (!latest.pending) {
-          throw new CliError('LOGIN_CANCELLED', 'OpenDesign sign-in did not complete. Retry `opentv login --wait`.', {
-            exitCode: CLI_EXIT.AUTH,
-          });
-        }
-      }
-      throw new CliError('LOGIN_TIMEOUT', `Timed out waiting ${timeoutSec}s for browser login confirmation.`, {
-        exitCode: CLI_EXIT.AUTH,
-        hint: 'Finish authorizing in your browser and run `opentv status` to verify.',
-      });
-    }
+    case 'login': return loginCommand(parsed, rt);
 
     case 'logout': {
       const account = await rt.client.logoutAccount();

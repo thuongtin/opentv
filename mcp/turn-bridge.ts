@@ -32,15 +32,20 @@ export async function startTurnBridge(url: URL, { desktop, token = desktop?.toke
   const pending = new Set<Promise<void>>();
   let ready = Promise.resolve();
   let unavailable = false;
+  const disconnected = new AbortController();
+  const isMutation = (message: JSONRPCMessage) => 'method' in message && message.method === 'tools/call' &&
+    (message.params?.name === 'opentv_run_node' || message.params?.name === 'opentv_import_asset');
 
   async function exchange(message?: JSONRPCMessage): Promise<IncomingMessage> {
     await desktop?.check();
     return new Promise((resolve, reject) => {
       // Direct loopback connection. Never follow a redirect, inherit a proxy
       // or automatically replay a tool whose result is unknown.
+      const timeout = AbortSignal.timeout(message ? DEFAULT_MCP_TOOL_TIMEOUT_SEC * 1000 : 1000);
       const req = request(url, {
         method: message ? 'POST' : 'DELETE', headers, agent: false,
-        signal: AbortSignal.timeout(message ? DEFAULT_MCP_TOOL_TIMEOUT_SEC * 1000 : 1000),
+        signal: message && isMutation(message) && (desktop || dshPanel)
+          ? AbortSignal.any([timeout, disconnected.signal]) : timeout,
       }, resolve);
       req.once('error', reject);
       req.end(message && JSON.stringify(message));
@@ -67,10 +72,14 @@ export async function startTurnBridge(url: URL, { desktop, token = desktop?.toke
       }
       await stdio.send(reply);
     } catch {
+      if (disconnected.signal.aborted) return;
       unavailable = true;
       if ('id' in message) await stdio.send({
         jsonrpc: '2.0', id: message.id,
-        error: { code: -32000, message: desktop?.message ?? 'Studio turn unavailable or expired. Verify task state before retrying.' },
+        error: {
+          code: -32000, message: desktop?.message ?? 'Studio turn unavailable or expired. Verify task state before retrying.',
+          ...(isMutation(message) ? { data: { retryable: false, retryAction: 'check_state' } } : {}),
+        },
       });
     }
   }
@@ -83,6 +92,7 @@ export async function startTurnBridge(url: URL, { desktop, token = desktop?.toke
     void work.finally(() => pending.delete(work));
   };
   process.stdin.once('end', async () => {
+    disconnected.abort();
     await Promise.all(pending);
     if (headers['Mcp-Session-Id']) await exchange().then(r => r.resume()).catch(() => {});
   });

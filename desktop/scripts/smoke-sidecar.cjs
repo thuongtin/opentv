@@ -9,9 +9,10 @@ const { checkBudgets, limits } = require('./budgets.cjs');
 // Serialized below to run inside the packaged Electron, including on Windows.
 async function checkServer(check, limits, expectedVersion) {
   const { strictEqual } = await import('node:assert');
-  const { execFileSync } = await import('node:child_process');
+  const { execFile, execFileSync } = await import('node:child_process');
   const { writeFile } = await import('node:fs/promises');
   const { join } = await import('node:path');
+  const { promisify } = await import('node:util');
   if (process.platform === 'win32') {
     // Exercise the packaged OpenTV.exe Node-API host with no build tools on PATH.
     const binding = { exports: {} };
@@ -45,8 +46,8 @@ async function checkServer(check, limits, expectedVersion) {
     strictEqual(health.ffprobePath, join(media, 'ffprobe' + ext));
 
     const resolver = process.platform === 'darwin' ? 'yt-dlp_macos' : process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp_linux';
-    const version = execFileSync(join(process.cwd(), 'app-server', 'resolver', resolver),
-      ['--ignore-config', '--no-plugin-dirs', '--version'], { encoding: 'utf8', timeout: 30_000 }).trim();
+    const version = (await promisify(execFile)(join(process.cwd(), 'app-server', 'resolver', resolver),
+      ['--ignore-config', '--no-plugin-dirs', '--version'], { encoding: 'utf8', timeout: 30_000 })).stdout.trim();
     strictEqual(version, expectedVersion);
     // Unlike health, capabilities also waits for the provider catalogs on cold start.
     const tools = await fetch(server.url + '/api/remake/capabilities', { headers, signal: AbortSignal.timeout(20_000) });

@@ -192,6 +192,24 @@ test('each four-hour poll draws fresh jitter up to fifteen minutes either way', 
 });
 
 export function installTests({ nsisFixture, readyFixture, readyOffer, tick, desktopFixture }) {
+  test('normal Windows quit disarms NSIS if service shutdown fails after revalidation', async t => {
+    const fixture = await nsisFixture(t);
+    const { updates, calls, events } = fixture;
+    await updates.check('startup');
+    calls.length = 0;
+    const shutdown = createShutdown(async () => {
+      throw Object.assign(new Error('service still running'), { code: 'EBUSY' });
+    }, () => { calls.push('quit'); fixture.quit(0); }, assert.fail, {
+      platform: 'win32', staged: () => updates.staged, report: event => events.push(event), flush: async () => {},
+      flushFailure: async () => { calls.push('drain'); throw new Error('offline'); },
+    }, updates.prepareInstall);
+    await Promise.all([shutdown.quit(), shutdown.quit()]);
+    assert.deepEqual(calls, ['drain', 'quit']);
+    assert.deepEqual(events.filter(e => e.type.startsWith('install_')), [{
+      type: 'install_finished', target: '1.2.3', mode: 'quit', outcome: 'failure', error_category: 'file_busy',
+    }]);
+  });
+
   test('HTTP failures during a full update download report only the network category', async t => {
     for (const status of [404, 503]) {
       const { updates, events, url } = await nsisFixture(t, null, status);
@@ -1066,4 +1084,67 @@ test('scheduled offline metadata checks keep the staged UI clear while manual fa
   await updates.check('manual');
   assert.deepEqual(states.at(-1), { failure: 'network' });
   assert.deepEqual(notices, ['failed']);
+});
+
+for (const delivery of ['confirmed', 'pending', 'throws', 'rejects', 'stalled']) {
+  test('post-stop native rejection drains exactly once before automatic quit: ' + delivery, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const calls = [];
+    const native = new EventEmitter();
+    native.checkForUpdates = () => { native.emit('error', new Error('signature')); };
+    const updates = createDesktopUpdates({
+      packaged: true, platform: 'darwin', signed: async () => true, nativeMacUpdater: native,
+      load: async () => Object.assign(new EventEmitter(), {
+        async checkForUpdates() {
+          return { isUpdateAvailable: true, updateInfo: { version: '1.2.3' }, downloadPromise: Promise.resolve() };
+        },
+      }),
+      showReady() {},
+    });
+    await updates.check('startup');
+    const shutdown = createShutdown(async () => { calls.push('stop'); }, stage => {
+      calls.push(stage === null ? 'quit' : 'unexpected');
+    }, assert.fail, {
+      platform: 'darwin', staged: () => updates.staged,
+      report(event) { calls.push([event.type, event.mode, event.error_category]); },
+      flush: async () => { calls.push('pre'); },
+      flushFailure() {
+        calls.push('post');
+        if (delivery === 'throws') throw new Error('offline');
+        if (delivery === 'rejects') return Promise.reject(new Error('offline'));
+        if (delivery === 'stalled') return new Promise(() => {});
+        return Promise.resolve({ status: delivery });
+      },
+    }, updates.prepareInstall);
+    const done = shutdown.quit(async () => true);
+    await new Promise(resolve => setImmediate(resolve));
+    await shutdown.quit();
+    if (delivery === 'stalled') {
+      assert.equal(calls.at(-1), 'post');
+      t.mock.timers.tick(1500);
+    }
+    await done;
+    assert.deepEqual(calls, ['pre', 'stop', ['install_finished', 'quit', 'signature'], 'post', 'quit']);
+  });
+}
+
+test('preflight drain stays single on regular quit, restart, cancellation and successful automatic quit', async () => {
+  for (const action of ['quit', 'restart', 'cancel', 'success']) {
+    const calls = [];
+    const staged = { target: '1.2.3', updater: new EventEmitter() };
+    const shutdown = createShutdown(async () => { calls.push('stop'); }, () => calls.push('quit'),
+      () => calls.push('dialog'), {
+        staged: () => staged, report: e => calls.push(e.type), flush: async () => { calls.push('pre'); },
+        flushFailure: async () => { calls.push('post'); },
+      }, async (_, guard) => {
+        if (guard && !await guard()) return { status: 'cancelled' };
+        return action === 'success' ? { status: 'ready' } : { status: 'failed', error: new Error('signature') };
+      });
+    if (action === 'restart') await shutdown.restartAndInstall(staged.updater, staged.target);
+    else await shutdown.quit(action === 'quit' ? undefined : async () => action !== 'cancel');
+    assert.deepEqual(calls, {
+      quit: ['install_finished', 'pre', 'stop', 'quit'], restart: ['install_finished', 'dialog'],
+      cancel: [], success: ['pre', 'stop', 'install_started', 'quit'],
+    }[action]);
+  }
 });

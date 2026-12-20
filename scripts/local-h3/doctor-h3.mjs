@@ -371,7 +371,8 @@ function hasH3NcnnWeights(modelDir) {
   return required.every((rel) => {
     const file = path.join(modelDir, rel);
     try {
-      return statSync(file).size > 0;
+      const info = statSync(file);
+      return info.isFile() && info.size > 0;
     // fail-open: missing or unreadable weight shard simply reports weights as incomplete
     } catch {
       return false;

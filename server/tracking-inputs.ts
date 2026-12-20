@@ -80,7 +80,17 @@ export interface TurnFinished {
   ctx?: RequestTrackingContext;
 }
 
+const retryActions = ['none', 'fix_input', 'refresh_canvas', 'check_state', 'cancelled', 'retry_later'] as const;
+export type McpRetryAction = typeof retryActions[number];
+
+export function mcpMutationProperties(mutation: ToolCallFinished['mutation']) {
+  if (!mutation || ![0, 1].includes(mutation.attempts) || typeof mutation.keyed !== 'boolean' ||
+    !retryActions.includes(mutation.action)) return {};
+  return { mcp_attempts: mutation.attempts, mcp_keyed: mutation.keyed, mcp_retry_action: mutation.action };
+}
+
 export interface ToolCallFinished {
+  mutation?: { attempts: 0 | 1; keyed: boolean; action: McpRetryAction };
   clientApp?: string;
   workId?: string;
   chatId?: string;
@@ -94,6 +104,7 @@ export interface ToolCallFinished {
 }
 
 export interface GenerationFinished {
+  localEngine?: import('./providers/local-video.ts').LocalVideoEngine;
   generationId: string;
   taskId?: string;
   httpStatus: number;

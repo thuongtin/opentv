@@ -1,3 +1,5 @@
+import './download-range.test.mjs';
+import './download-retry.test.mjs';
 import { testStartupWindows } from './startup-update.test.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';

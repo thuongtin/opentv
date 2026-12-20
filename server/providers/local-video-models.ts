@@ -1,4 +1,5 @@
 import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
+import { MissingProviderCredentialsError } from './errors.ts';
 import { MUSE_POOL_ASPECT_RATIOS, type MusePoolVideoMode } from './muse-pool.ts';
 
 export type LocalVideoEngine = 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn' | 'muse-pool';
@@ -10,6 +11,7 @@ export interface LocalMediaOutput {
 }
 
 export interface LocalVideoGenerationOptions {
+  beforeDispatch?: () => Promise<void>;
   providerId?: string;
   baseUrl?: string;
   apiKey?: string;
@@ -163,6 +165,58 @@ function buildMusePoolModels(provider: ProviderConfig): ModelDescriptor[] {
   return curated;
 }
 
+const h3Models = [
+  { id: 'local/minimax-h3-fl2va', aliases: ['local-h3', 'local/h3', 'minimax-h3-local'], modality: 'video' },
+  { id: 'local/minimax-h3-ref2va', aliases: ['local-h3-ref', 'local/h3-ref2va'], modality: 'video' },
+  { id: 'local/minimax-h3-image', aliases: ['local-h3-image', 'local/h3-image'], modality: 'image' },
+];
+
+export function localH3Model(raw: string) {
+  const key = raw.trim().toLowerCase();
+  return h3Models.find(m => m.id === key || m.aliases.includes(key));
+}
+
+export function providerH3Model(provider: ProviderConfig, raw: string) {
+  const model = localH3Model(raw);
+  if (!model || model.id === raw) return model;
+  // Registered IDs are authoritative. Only unmatched aliases name built-in models.
+  return provider.customModels?.find(m => m.id === raw) ?? model;
+}
+
+// A short alias may already belong to an explicitly configured compatible server.
+// Never move a saved binding to another endpoint when its provider disappears.
+export function routedH3Model(providers: ProviderConfig[], raw: string, providerId?: string, modality?: string) {
+  const model = localH3Model(raw);
+  if (!model) return;
+  const bound = providers.find(p => p.id === providerId);
+  const staleHint = providerId === 'atlascloud' || providerId === 'opendesign-account';
+  if (providerId && !staleHint && !bound?.enabled) {
+    throw new MissingProviderCredentialsError('Bound provider is unavailable or disabled. No fallback is authorized.');
+  }
+  if (bound && !staleHint && bound.kind !== 'local-video') {
+    if (bound.kind === 'openai-compatible') return;
+    throw new MissingProviderCredentialsError('Bound provider does not support local H3. No fallback is authorized.');
+  }
+  if (!providerId && !raw.toLowerCase().startsWith('local/')) {
+    const alias = raw.toLowerCase();
+    // A compatible /models catalog can also own a short alias. Do not probe
+    // unrelated services or send the prompt until the user selects a route.
+    const dynamic = (model.modality === 'image' || modality === 'text') && providers.some(p =>
+      p.enabled && p.kind === 'openai-compatible' && Boolean(p.baseUrl?.trim()));
+    if (dynamic || providers.some(p => p.enabled && p.kind !== 'local-video' && p.customModels?.some(m =>
+      m.id.toLowerCase() === alias || m.aliases?.some(a => a.toLowerCase() === alias))) || providers.some(p => p.enabled && p.kind === 'local-video' && p.customModels?.some(m => (m.id !== raw && (m.id.toLowerCase() === alias || m.aliases?.some(a => a.toLowerCase() === alias)))))) {
+      throw new MissingProviderCredentialsError('Ambiguous local alias. Select a provider before generating.');
+    }
+  }
+  const owners = providers.filter(p => p.kind === 'local-video' && p.enabled &&
+    model.id !== raw && p.customModels?.some(m => m.id === raw));
+  if (bound?.kind !== 'local-video' && owners.length > 1) {
+    throw new MissingProviderCredentialsError('Ambiguous local model. Select a provider before generating.');
+  }
+  const owner = bound?.kind === 'local-video' ? bound : owners[0];
+  return { id: (owner && providerH3Model(owner, raw))?.id ?? model.id, ownerId: owner?.id };
+}
+
 export function buildLocalVideoModels(
   provider: ProviderConfig,
   engine: LocalVideoEngine,
@@ -175,7 +229,7 @@ export function buildLocalVideoModels(
   const isTela = engine === 'tela';
   const curated: ModelDescriptor[] = [
     {
-      id: 'local/minimax-h3-fl2va',
+      id: h3Models[0].id,
       name: isNcnn
         ? 'MiniMax H3 Local · Vulkan ncnn (FL2VA)'
         : isTela
@@ -197,13 +251,13 @@ export function buildLocalVideoModels(
       priceLabel: 'Local · Free',
       supportedModes: ['text-to-video', 'image-to-video', 'first-last-frame'],
       defaultParams: { duration: 5, resolution: isNcnn ? '480p' : '720p' },
-      aliases: ['local-h3', 'local/h3', 'minimax-h3-local'],
+      aliases: [...h3Models[0].aliases],
       supportsAudioOutput: true,
       supportsFirstLastFrame: true,
       featured: true,
     },
     {
-      id: 'local/minimax-h3-ref2va',
+      id: h3Models[1].id,
       name: isNcnn
         ? 'MiniMax H3 Local · Vulkan ncnn (Ref2VA)'
         : isTela
@@ -225,13 +279,13 @@ export function buildLocalVideoModels(
       priceLabel: 'Local · Free',
       supportedModes: ['reference-to-video', 'image-to-video'],
       defaultParams: { duration: 5, resolution: isNcnn ? '480p' : '720p' },
-      aliases: ['local-h3-ref', 'local/h3-ref2va'],
+      aliases: [...h3Models[1].aliases],
       supportsAudioOutput: true,
       supportsReferenceImages: true,
       featured: true,
     },
     {
-      id: 'local/minimax-h3-image',
+      id: h3Models[2].id,
       name: isTela ? 'MiniMax H3 / Ideogram Local · Tela CUDA' : 'MiniMax H3 Local Image',
       displayName: 'MiniMax H3 Image · Local Free',
       providerId,
@@ -246,7 +300,7 @@ export function buildLocalVideoModels(
       priceUnit: 'image',
       priceLabel: 'Local · Free',
       supportedModes: isTela ? ['text-to-image', 'image-to-image'] : ['text-to-image'],
-      aliases: ['local-h3-image', 'local/h3-image'],
+      aliases: [...h3Models[2].aliases],
     },
   ];
 
@@ -263,5 +317,5 @@ export function buildLocalVideoModels(
       costTier: custom.costTier ?? 'budget-10x',
     });
   }
-  return curated;
+  return curated.filter(m => m.modality === 'video' || (m.modality === 'image' && !isNcnn && engine !== 'h3c'));
 }

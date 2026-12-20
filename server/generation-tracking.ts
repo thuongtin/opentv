@@ -25,6 +25,7 @@ export class GenerationTrace {
   private status = 0;
   private requeues = 0;
   private provider?: string;
+  localEngine?: GenerationFinished['localEngine'];
   private providerKind?: string;
   private model?: string;
   private actualCost?: number;
@@ -124,7 +125,7 @@ export class GenerationTrace {
     const unpriced = cost === 0 && model && this.actualCost === undefined &&
       billingRoute !== 'local' && !model.startsWith('local:');
     this.tracker.trackGenerationFinished({
-      ...this.input, ...result, model, modelProvider, providerKind: this.providerKind, generationId: this.id,
+      ...this.input, ...result, localEngine: this.localEngine, model, modelProvider, providerKind: this.providerKind, generationId: this.id,
       taskId: this.taskId, stages, requeues: this.requeues,
       httpStatus: status && Number.isInteger(status) && status >= 100 && status <= 599 ? status : this.status,
       durationMs: stages.reduce((sum, ms) => sum + ms, 0),

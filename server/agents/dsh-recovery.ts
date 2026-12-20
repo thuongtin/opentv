@@ -550,7 +550,7 @@ function normalizeToolStatus(
 /**
  * Parse a single stdout/stderr line emitted by `dsh` into a normalized stream event.
  */
-export function parseDshOutputLine(line: string): ParsedDshOutputLine {
+export function parseDshOutputLine(line: string, observe?: (type: string, event: Record<string, unknown>) => void): ParsedDshOutputLine {
   const cleaned = stripAnsi(line).trim();
   if (!cleaned) {
     return { kind: 'ignore' };
@@ -581,6 +581,7 @@ export function parseDshOutputLine(line: string): ParsedDshOutputLine {
             ? ev.event
             : '';
 
+      observe?.(evType, ev);
       // Error events
       if (
         evType === 'error' ||
@@ -646,7 +647,7 @@ export function parseDshOutputLine(line: string): ParsedDshOutputLine {
             : evType === 'tool.start' || evType === 'tool.call' || evType === 'tool_call' || evType === 'tool_use'
               ? 'running'
               : 'completed';
-        const status = normalizeToolStatus(ev.status, defaultStatus);
+        const status = isError ? 'error' : normalizeToolStatus(ev.status, ev.status == null ? defaultStatus : 'running');
         const resultSummary = summarizeResult(ev.error ?? ev.result ?? ev.output ?? ev.content);
 
         return {

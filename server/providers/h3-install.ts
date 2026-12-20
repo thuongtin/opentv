@@ -94,7 +94,8 @@ async function setup(
     await providers.upsertProvider({
       id: 'local-minimax-h3', kind: 'local-video', name: 'Local MiniMax H3 (Free)',
       enabled: true, baseUrl, notes: 'engine=' + engine,
-      defaultVideoModel: 'local/minimax-h3-fl2va', defaultImageModel: 'local/minimax-h3-image',
+      defaultVideoModel: 'local/minimax-h3-fl2va',
+      defaultImageModel: engine === 'h3c' ? '' : 'local/minimax-h3-image',
     });
     log('Connected to ' + engine);
   };
@@ -110,7 +111,7 @@ async function setup(
       status.progressDetail += ` · ${(sample.speed / 2 ** 20).toFixed(1)} MiB/s · ETA ${Math.ceil((size - n) / sample.speed)}s`;
     }
   };
-  if (engine !== 'h3c' && await ready(base + '/system_stats', signal)) {
+  if (engine !== 'h3c' && engine !== 'h3-ncnn' && await ready(base + '/system_stats', signal)) {
     return register(engine === 'freevideo' ? 'freevideo' : 'comfyui', base);
   }
   if (engine === 'auto') {
@@ -144,7 +145,7 @@ async function setup(
       baseUrl: `h3ncnn://${modelDir}`,
       notes: notesParts.join('; '),
       defaultVideoModel: 'local/minimax-h3-fl2va',
-      defaultImageModel: 'local/minimax-h3-image',
+      defaultImageModel: '',
     });
     log('Connected to h3-ncnn');
     return;

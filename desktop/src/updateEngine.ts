@@ -1,3 +1,4 @@
+import { downloadFailure, type DownloadMode } from './downloadDiagnostics.ts';
 import { BRAND } from '../../shared/brand.ts';
 import templates from './install-messages.json' with { type: 'json' };
 import type { MacLocation } from './macInstall.ts';
@@ -25,7 +26,7 @@ export function createUpdateEngine({
   let downloaded: string | undefined;
   let payloads: string | undefined;
 
-  let differential = false;
+  let mode: DownloadMode = 'unobserved';
   let transferred: number | undefined;
   let total: number | undefined;
   let closing = false;
@@ -193,7 +194,7 @@ export function createUpdateEngine({
     }
   }
 
-  async function run(trigger: UpdateTrigger): Promise<UpdateNotice | void | 'refresh'> {
+  async function run(trigger: UpdateTrigger, retrying: boolean): Promise<UpdateNotice | void | 'refresh' | 'transient'> {
     if (!enabled) return 'development';
     const portable = platform === 'win32' && Boolean(env.PORTABLE_EXECUTABLE_FILE || env.PORTABLE_EXECUTABLE_DIR);
     const canInstall = (platform === 'darwin' && await (developerId ??= signed())) || (platform === 'win32' && !portable);
@@ -227,8 +228,8 @@ export function createUpdateEngine({
         if (canInstall) restrictDownloads(updater, platform, arch, displayVersion);
         if (canInstall && updater.logger && report) {
           updater.logger = observeDownloadMode(updater.logger, value => {
-            differential = value;
-            if (!value) {
+            mode = value;
+            if (value === 'fallback') {
               transferred = total = undefined;
               status?.({ percent: 0 });
             }
@@ -240,7 +241,7 @@ export function createUpdateEngine({
       // NSIS registers its exit hook during download. Mac remains unarmed.
       updater.autoInstallOnAppQuit = !check.metadata_only && platform === 'win32';
       transferred = total = undefined;
-      differential = false;
+      mode = 'unobserved';
       // Channel changes in electron-updater can re-enable downgrades.
       updater.allowDowngrade = false;
       updater.autoDownload = !check.metadata_only;
@@ -291,7 +292,8 @@ export function createUpdateEngine({
     if (canInstall) {
       const start = performance.now();
       const metrics = () => ({
-        type: 'download_finished', target: version, duration_ms: Math.round(performance.now() - start), differential,
+        type: 'download_finished', target: version, duration_ms: Math.round(performance.now() - start),
+        differential: mode === 'delta', download_mode: mode, download_retry: retrying,
         transferred_bytes: transferred, total_bytes: total,
       } as const);
       let cancelled = false;
@@ -322,7 +324,11 @@ export function createUpdateEngine({
       } catch (error) {
         updater.autoInstallOnAppQuit = false;
         status?.({ failure: updateErrorCategory(error) });
-        report?.({ ...metrics(), ...failure(error) });
+        const detail = cancelled ? 'cancelled' : downloadFailure(error);
+        const failed = failure(error);
+        report?.({ ...metrics(), ...failed, download_failure: detail });
+        if (!promptTarget && !closing && backgroundCheck && background && failed.error_category === 'network' &&
+            (detail === 'connection' || detail === 'timeout' || detail === 'http_5xx')) return 'transient';
         if (cancelled && manual() && backgroundCheck && version && !belowMinimum(version)) return 'refresh';
         return promptTarget ? enforce(promptTarget) : 'download';
       } finally {
@@ -340,8 +346,8 @@ export function createUpdateEngine({
     return prompts!.offerRelease(version);
   }
 
-  async function check(trigger: UpdateTrigger) {
-    try { return await run(trigger); } finally { backgroundCheck = false; }
+  async function check(trigger: UpdateTrigger, retrying = false) {
+    try { return await run(trigger, retrying); } finally { backgroundCheck = false; }
   }
 
   return {

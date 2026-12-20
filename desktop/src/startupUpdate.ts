@@ -14,7 +14,7 @@ import type { UpdateEvent } from './updateTracking.ts';
 import { splashUrl } from './startup.ts';
 import { updateReadiness } from './updateActivation.ts';
 import type { DesktopSidecarManager } from './sidecar.ts';
-import { updateErrorCategory, type createShutdown } from './shutdown.ts';
+import { busyCode, updateErrorCategory, type createShutdown } from './shutdown.ts';
 
 // Isolate a timed-out check from the regular updater. Reuse the NSIS cache
 // reader (including its full SHA-512 pass), never its network fallback.
@@ -29,8 +29,9 @@ export class CachedNsisUpdater extends electronUpdater.NsisUpdater {
     if (file !== this.installerPath) throw new Error('Unexpected installer');
     try {
       return await super.spawnLog(file, args);
-    } catch {
-      throw new Error('Cannot launch cached installer');
+    } catch (error) {
+      // Never forward a code that permits NSIS to retry with elevated rights.
+      throw Object.assign(new Error('Cannot launch cached installer'), { code: busyCode(error) });
     }
   }
 }

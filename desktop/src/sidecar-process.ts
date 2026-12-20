@@ -29,10 +29,10 @@ export function killSidecarTree(child: ChildProcess) {
           windowsHide: true, stdio: 'ignore', timeout: 2000,
         });
       } else {
-        process.kill(-child.pid, 'SIGKILL');
+        return process.kill(-child.pid, 'SIGKILL');
       }
-      return;
+      return true;
     } catch { /* Fall back to the child handle. */ }
   }
-  child.kill('SIGKILL');
+  return child.kill('SIGKILL');
 }

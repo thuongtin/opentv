@@ -16,7 +16,7 @@ import { repairOnce } from '../remake/retake.ts';
 import { captureEnding, filmSequence, noteEnding, priorState, productionSequence, reviewFilm, shootingSchedule } from '../remake/production-review.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { reviewKeyframes, type FrameReview, type FrameReviewer } from '../remake/keyframe-review.ts';
-import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
+import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts'; import { clearFailedVideoReceipt } from './receipt-protection.ts';
 import { MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
 import { bindExecutionProvider } from './execution-provider.ts';
@@ -85,6 +85,10 @@ import {
   type TrackingRunScope,
 } from '../../shared/tracking-config.ts';
 import type { OpenTvTracker, RequestTrackingContext } from '../tracking.ts';
+
+function isWorkspaceFatalError(error: unknown): boolean {
+  return (error instanceof OpenDesignMediaError && (error.status === 401 || (error.status === 402 && error.phase !== 'download'))) || (error instanceof LinkError && (error.status === 401 || error.status === 402));
+}
 
 export interface ExecutionTrackingContext {
   ctx?: RequestTrackingContext;
@@ -236,6 +240,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
 }
 
 export interface RunNodeOptions extends ExecutionOptions {
+  externalMcp?: boolean;
   confirmedVideoOrderId?: string;
   canAccessProject?: ProjectAccess;
   expectedVideoSpecs?: ExpectedVideoSpecs;
@@ -466,6 +471,7 @@ function parseShotsFromLlm(raw: string): {
 }
 
 export { NodeValidationError };
+export class CancelledNodeRun extends Error {}
 
 function cancellationMessage(job?: WorkflowJob) {
   return job?.videoTask || job?.videoDispatch
@@ -2063,7 +2069,7 @@ export class WorkflowExecutor {
   private async recordVideoOrder(projectId: string, order: VideoOrder) {
     const project = await this.store.addProjectCost(projectId, order.take.costUsd ?? 0, order);
     if (order.status === 'failed') {
-      await new ExecutionReceipt(project.rootDir, order.canvasId, order.nodeId).clearIfPending(order.jobId ?? order.id);
+      await clearFailedVideoReceipt(project, order);
     }
     emitEvent({ type: 'project:updated', projectId, payload: { project } });
   }
@@ -2075,7 +2081,7 @@ export class WorkflowExecutor {
     const { canvasId, nodeId } = order;
     const receipt = new ExecutionReceipt(project.rootDir, canvasId, nodeId);
     if (order.status === 'saved' || order.status === 'failed') {
-      if (order.status === 'failed') await receipt.clearIfPending(order.jobId ?? order.id);
+      if (order.status === 'failed') await clearFailedVideoReceipt(project, order);
       else await receipt.finishRecovered(order.id, order.completionDigest);
       return { status: order.status };
     }
@@ -2258,15 +2264,15 @@ export class WorkflowExecutor {
         new Map([[effectiveNode.id, validationContext]]),
       );
     } catch (error) {
-      if (!(error instanceof NodeValidationError) && !(error instanceof CanvasRevisionConflictError)) {
+      const terminalError = options.externalMcp && options.signal?.aborted ? new CancelledNodeRun('Node run cancelled', { cause: error }) : error;
+      if (!(terminalError instanceof NodeValidationError) && !(terminalError instanceof CanvasRevisionConflictError)) {
         emitGenerationFinished({
           model: effectiveNode.data.model,
           modelProvider: effectiveNode.data.providerId,
-          outcome: options.signal?.aborted ? 'cancelled' : 'failure',
-          error,
+          outcome: options.signal?.aborted ? 'cancelled' : 'failure', error: terminalError,
         });
       }
-      throw error;
+      throw terminalError;
     }
 
     // Reuse only an unchanged target in this turn. Unrelated canvas edits can
@@ -2357,14 +2363,9 @@ export class WorkflowExecutor {
       job = this.upsertJob({ ...job, message });
       options.reportDirection?.(message);
     };
-    let claimed = false;
-    let dispatched = false;
+    let claimed = false, dispatched = false, priorDispatch = false, priorVideoTake = false;
     let started = preRegisteredOwned;
-    let currentNodeVisualStatus: NodeStatus = preRegisteredOwned
-      ? 'queued'
-      : deferVideoRunning
-        ? 'queued'
-        : 'running';
+    let currentNodeVisualStatus: NodeStatus = preRegisteredOwned || deferVideoRunning ? 'queued' : 'running';
     let usedModel = effectiveNode.data.model;
     let usedProviderId = effectiveNode.data.providerId;
     const checkCurrent = async () => {
@@ -2652,6 +2653,7 @@ export class WorkflowExecutor {
         const extraTakes: NodeTake[] = [];
 
         for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
+          priorDispatch ||= !!options.externalMcp && dispatched;
           trace.move('generate');
           dispatched = !(batchIdx === 0 && tail) && !this.providers.checksDispatch;
           const batchSeed =
@@ -2666,7 +2668,7 @@ export class WorkflowExecutor {
                   costUsd: 0,
                 }
               : await this.providers.generateImage({
-                  beforeDispatch: batchIdx === 0 ? beforeDispatch : undefined,
+                  beforeDispatch: batchIdx === 0 || options.externalMcp ? beforeDispatch : undefined,
                   model: requestedModel,
                   ...mediaRoute,
                   prompt: imagePrompt,
@@ -2788,8 +2790,10 @@ export class WorkflowExecutor {
         const sharedQueueTicket =
           options.queueTicket ?? (batchCount > 1 ? getOpenDesignVideoQueue().allocateTicket() : undefined);
         for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
+          priorDispatch ||= !!options.externalMcp && dispatched;
           trace.move('generate');
-          dispatched = !this.providers.checksDispatch;
+          priorVideoTake ||= extraTakes.length > 0;
+          dispatched = priorVideoTake || !this.providers.checksDispatch;
           const batchSeed = effectiveNode.data.seed !== undefined ? effectiveNode.data.seed + batchIdx : undefined;
           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
           const res = await this.providers.generateVideo({
@@ -3364,8 +3368,7 @@ export class WorkflowExecutor {
         !dispatched &&
         !videoOrder,
       );
-      const isCancelled =
-        this.cancelledJobs.has(jobId) || controller.signal.aborted || queueStopped;
+      const isCancelled = this.cancelledJobs.has(jobId) || controller.signal.aborted || queueStopped;
       if (job.videoDispatch) {
         job = this.upsertJob({ ...job, videoDispatch: isCancelled ? { ...job.videoDispatch, status: 'stopped' } : undefined });
       }
@@ -3375,13 +3378,13 @@ export class WorkflowExecutor {
           ? error.message
           : String(error);
       // Only definite submit rejections can release a dispatched operation.
-      const rejected = (error instanceof OpenDesignMediaError || error instanceof LinkError)
+      const rejected = ((error instanceof OpenDesignMediaError && error.phase === 'submit') || error instanceof LinkError)
         && [400, 401, 402, 403, 429].includes(error.status ?? 0);
-      const rejectionCode = rejected
+      const rejectionCode = rejected || (error instanceof OpenDesignMediaError && (error.phase === 'download' || error.authExpired))
         ? (error instanceof OpenDesignMediaError ? error.limitCode : undefined) ?? error.billing?.code
           ?? (error.status === 401 ? 'auth_expired' : error.status === 429 ? 'rate_limited' : undefined)
         : undefined;
-      if (claimed && ((!dispatched && !videoOrder) || error instanceof MissingProviderCredentialsError || rejected)) {
+      if (claimed && !priorDispatch && !priorVideoTake && ((!dispatched && !videoOrder) || error instanceof MissingProviderCredentialsError || rejected)) {
         await receipt.release();
       }
       if (started && !(error instanceof CanvasRevisionConflictError)) {
@@ -3414,16 +3417,17 @@ export class WorkflowExecutor {
         message: msg,
         finishedAt: new Date().toISOString(),
       });
+      const terminalError = options.externalMcp && isCancelled ? new CancelledNodeRun('Node run cancelled', { cause: error }) : error;
       if (trace.started || (!recovering && !(error instanceof NodeValidationError) && !(error instanceof CanvasRevisionConflictError))) {
         emitGenerationFinished({
           model: usedModel ?? effectiveNode.data.model,
           modelProvider: usedProviderId ?? effectiveNode.data.providerId,
           estimatedCostUsd: costUsd,
           outcome: isCancelled ? 'cancelled' : 'failure',
-          error,
+          error: terminalError,
         });
       }
-      throw error;
+      throw terminalError;
     } finally {
       releaseStitchCommit?.();
       if (this.activeNodeJobs.get(nodeExecKey) === jobId) {
@@ -4344,9 +4348,7 @@ export class WorkflowExecutor {
                     !signal.aborted,
                   );
                   if (childCancelled) return;
-                  const workspaceFatal =
-                    (err instanceof OpenDesignMediaError || err instanceof LinkError) &&
-                    (err.status === 401 || err.status === 402);
+                  const workspaceFatal = isWorkspaceFatalError(err);
                   if (stopOnError || workspaceFatal || err instanceof CanvasRevisionConflictError || pendingVideoStopsQueue(err, isAdaptation)) {
                     if (!stopQueuedController.signal.aborted) stopQueuedController.abort(siblingStopReason);
                   }
@@ -4414,9 +4416,7 @@ export class WorkflowExecutor {
             executedNodes += 1;
             failedNodes += 1;
             if (firstFailureError === undefined) firstFailureError = reason;
-            const workspaceFatal =
-              (reason instanceof OpenDesignMediaError || reason instanceof LinkError) &&
-              (reason.status === 401 || reason.status === 402);
+            const workspaceFatal = isWorkspaceFatalError(reason);
             let adaptationPauseError: Error | undefined;
             if (isAdaptation) {
               if (

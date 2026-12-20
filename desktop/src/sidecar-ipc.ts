@@ -1,3 +1,5 @@
+import { sidecarErrno } from '../../shared/sidecar-errno.ts';
+import { sidecarFailure } from './sidecar-failure.ts';
 import { BRAND } from '../../shared/brand.ts';
 import type { ChildProcess } from 'node:child_process';
 
@@ -11,29 +13,44 @@ export function waitForSidecar(child: ChildProcess, origin: string, timeoutMs = 
       clearTimeout(slow);
       signal?.removeEventListener('abort', aborted);
       child.off('message', message);
-      child.off('error', finish);
+      child.off('error', failed);
       child.off('exit', exited);
-      child.off('disconnect', exited);
+      child.off('disconnect', disconnected);
       if (error) reject(error);
       else resolve(ready);
     };
+    let startupErrno: string | undefined;
     const message = (value: unknown) => {
-      if (!value || typeof value !== 'object' || !('type' in value) || value.type !== 'opentv:ready') return;
+      if (!value || typeof value !== 'object' || !('type' in value)) return;
+      // A failed bind is reported before Node closes IPC. It is context only:
+      // never trust a diagnostic as a ready signal or a reason to restart.
+      if (value.type === 'fault' && 'reason' in value && value.reason === 'startup_failed' && 'errno' in value) {
+        startupErrno ??= sidecarErrno(value.errno);
+      }
+      if (value.type !== 'opentv:ready') return;
       const url = 'url' in value && typeof value.url === 'string' ? value.url : '';
       const parsed = URL.parse(url);
       if (origin ? url !== origin : !parsed || parsed.origin !== url || parsed.protocol !== 'http:' ||
-          parsed.hostname !== '127.0.0.1' || !Number(parsed.port)) return finish(new Error('Unexpected backend origin'));
+          parsed.hostname !== '127.0.0.1' || !Number(parsed.port)) {
+        return finish(sidecarFailure('origin', new Error('Unexpected backend origin')));
+      }
       ready = { url, apiToken: 'apiToken' in value && typeof value.apiToken === 'string' ? value.apiToken : undefined };
       finish();
     };
-    const aborted = () => finish(new Error('Sidecar startup cancelled'));
+    const aborted = () => finish(sidecarFailure('cancelled', new Error('Sidecar startup cancelled')));
     const slow = setTimeout(() => console.warn('[opentv-sidecar] still waiting for startup after 10s'), 10_000);
-    const exited = () => finish(new Error(`${BRAND.displayName} backend exited before becoming ready.`));
-    const timer = setTimeout(() => finish(new Error(`${BRAND.displayName} backend readiness timed out.`)), timeoutMs);
+    const failed = (error: Error) => finish(sidecarFailure(child.pid ? 'ipc' : 'spawn', error));
+    const earlyExit = () => new Error(`${BRAND.displayName} backend exited before becoming ready.`);
+    const exited = (code: number | null, signal: string | null) =>
+      finish(sidecarFailure('exit', earlyExit(), { code, signal, startupErrno }));
+    const disconnected = () => finish(sidecarFailure('disconnect', earlyExit(), { startupErrno }));
+    const timer = setTimeout(() => {
+      finish(sidecarFailure('timeout', new Error(`${BRAND.displayName} backend readiness timed out.`)));
+    }, timeoutMs);
     child.on('message', message);
-    child.once('error', finish);
+    child.once('error', failed);
     child.once('exit', exited);
-    child.once('disconnect', exited);
+    child.once('disconnect', disconnected);
     if (signal?.aborted) aborted();
     else signal?.addEventListener('abort', aborted, { once: true });
   });

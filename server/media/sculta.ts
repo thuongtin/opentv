@@ -4,7 +4,8 @@ import { buildExternalAgentEnv } from '../agents/environment.ts';
 import { runCommand as execFileAsync, spawnManaged as spawn, stopChild } from '../child-processes.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { checkOutput, outputError, withScultaOutputs } from './sculta-output.ts';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type {
@@ -209,8 +210,8 @@ async function resolveBinaryOnPath(name: string): Promise<string | undefined> {
   }
 }
 
-async function findNativeScultaBinary(): Promise<string | undefined> {
-  const envBin = process.env.SCULTA_BIN?.trim();
+async function findNativeScultaBinary(env: NodeJS.ProcessEnv = process.env): Promise<string | undefined> {
+  const envBin = env.SCULTA_BIN?.trim();
   if (envBin && existsSync(envBin)) {
     return envBin;
   }
@@ -248,8 +249,8 @@ async function findNpxCommand(): Promise<string | undefined> {
   }
 }
 
-async function resolveScultaCommand(): Promise<ScultaCommandSpec | null> {
-  const nativeBin = await findNativeScultaBinary();
+async function resolveScultaCommand(env?: NodeJS.ProcessEnv): Promise<ScultaCommandSpec | null> {
+  const nativeBin = await findNativeScultaBinary(env);
   if (nativeBin) {
     return {
       mode: 'native',
@@ -290,13 +291,14 @@ async function runSubprocess(
     const child = spawn(invocation.bin, invocation.args, {
       env: buildExternalAgentEnv(process.env, undefined, invocation.spawnOptions?.env),
       cwd: opts.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: [opts.stdinText === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
+    const stdoutChunks: Buffer[] = [], stderrChunks: Buffer[] = [];
     let settled = false;
+    let stdinError: Error | undefined;
+    let stopping = false;
 
     const finish = (err: Error | null, res?: ExecResult) => {
       if (settled) return;
@@ -309,8 +311,9 @@ async function runSubprocess(
       else resolve(res!);
     };
 
-    const onAbort = () => {
-      void stopChild(child);
+    const onAbort = async () => {
+      stopping = true;
+      await stopChild(child);
       finish(new Error('Sculta execution cancelled'));
     };
 
@@ -320,29 +323,45 @@ async function runSubprocess(
 
     const timeoutMs = opts.timeoutMs ?? 120_000;
     const timer = setTimeout(() => {
-      void stopChild(child);
-      finish(new Error(`Sculta timed out after ${Math.round(timeoutMs / 1000)}s`));
+      stopping = true;
+      void stopChild(child).then(() => finish(new Error(`Sculta timed out after ${Math.round(timeoutMs / 1000)}s`)));
     }, timeoutMs);
 
-    child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
 
     child.on('error', (err) => {
       finish(new Error(`Failed to spawn Sculta (${command}): ${err.message}`));
     });
 
     child.on('close', (code) => {
+      if (stopping && !settled) return;
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (stdinError && code !== 0 && !stdout.trim() && !stderr.trim()) {
+        finish(Object.assign(new Error('Sculta failed to receive stdin.'), { code: 'process', cause: stdinError }));
+        return;
+      }
+      if (code === 0 && stdinError) {
+        finish(Object.assign(new Error('Sculta failed to receive stdin.'), { code: 'process', cause: stdinError }));
+        return;
+      }
       finish(null, {
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+        stdout,
+        stderr,
         exitCode: code ?? 1,
       });
     });
 
-    if (opts.stdinText !== undefined) {
+    // A pending write can fail even after cancellation or child exit.
+    if (opts.stdinText !== undefined && child.stdin) {
+      child.stdin.on('error', (err) => {
+        if (settled) return;
+        stdinError = err;
+      });
       child.stdin.write(opts.stdinText, 'utf8');
+      child.stdin.end();
     }
-    child.stdin.end();
   });
 }
 
@@ -454,6 +473,7 @@ export async function buildScultaAsset(
   store: ProjectStore,
   projectId: string,
   opts: BuildScultaOptions,
+  env?: NodeJS.ProcessEnv,
 ): Promise<ScultaBuildResult> {
   const code = opts.code?.trim();
   if (!code) {
@@ -461,7 +481,7 @@ export async function buildScultaAsset(
   }
 
   const project = await store.getProject(projectId);
-  const cmdSpec = await resolveScultaCommand();
+  const cmdSpec = await resolveScultaCommand(env);
   if (!cmdSpec) {
     throw new Error(
       'Sculta engine is unavailable. Install Node.js (for npx sculta-3d) or native `sculta` binary.',
@@ -487,88 +507,95 @@ export async function buildScultaAsset(
   const previewRelPath = `assets/images/${slug}-${views}.png`;
   const blueprintRelPath = `assets/images/${slug}-blueprint.svg`;
 
-  const absScriptPath = path.join(project.rootDir, scriptRelPath);
-  const absGlbPath = path.join(project.rootDir, glbRelPath);
-  const absPreviewPath = path.join(project.rootDir, previewRelPath);
-  const absBlueprintPath = path.join(project.rootDir, blueprintRelPath);
+  const displayName = opts.name?.trim() || slug;
+  const { durationMs, parsed, execResult, hasPreview, hasBlueprint } = await withScultaOutputs(project.rootDir, async dir => {
+    const absScriptPath = path.join(dir, path.basename(scriptRelPath));
+    const absGlbPath = path.join(dir, path.basename(glbRelPath));
+    const absPreviewPath = path.join(dir, path.basename(previewRelPath));
+    const absBlueprintPath = path.join(dir, path.basename(blueprintRelPath));
 
-  await writeFile(absScriptPath, `${code}\n`, 'utf8');
+    await writeFile(absScriptPath, `${code}\n`, 'utf8');
 
-  const buildEvalArgs = (withCritique: boolean): string[] => {
-    const args = [
-      ...cmdSpec.prefixArgs,
-      'eval',
-      '--scene',
-      '--unit',
-      unit,
-      strict ? '--strict' : '--no-strict',
-      '--json',
-      ...(withCritique ? ['--critique'] : []),
-      '--out',
-      absGlbPath,
-      '--render',
-      absPreviewPath,
-      '--view',
-      views,
-      '--size',
-      '768',
-    ];
-    if (opts.drawBlueprint) {
-      args.push('--draw', absBlueprintPath);
-    }
-    args.push(absScriptPath);
-    return args;
-  };
+    const buildEvalArgs = (withCritique: boolean): string[] => {
+      const args = [
+        ...cmdSpec.prefixArgs,
+        'eval',
+        '--scene',
+        '--unit',
+        unit,
+        strict ? '--strict' : '--no-strict',
+        '--json',
+        ...(withCritique ? ['--critique'] : []),
+        '--out',
+        absGlbPath,
+        '--render',
+        absPreviewPath,
+        '--view',
+        views,
+        '--size',
+        '768',
+      ];
+      if (opts.drawBlueprint) {
+        args.push('--draw', absBlueprintPath);
+      }
+      args.push(absScriptPath);
+      return args;
+    };
 
-  const startedAt = Date.now();
-  let execResult = await runSubprocess(cmdSpec.command, buildEvalArgs(true), {
-    cwd: project.rootDir,
-    signal: opts.signal,
-  });
-
-  // Compatibility fallback if an older native binary rejects `--critique`
-  if (
-    execResult.exitCode === 2 &&
-    /unknown|unexpected|flag|critique/i.test(execResult.stderr || execResult.stdout)
-  ) {
-    execResult = await runSubprocess(cmdSpec.command, buildEvalArgs(false), {
+    const startedAt = Date.now();
+    let execResult = await runSubprocess(cmdSpec.command, buildEvalArgs(true), {
       cwd: project.rootDir,
       signal: opts.signal,
     });
-  }
 
-  const durationMs = Date.now() - startedAt;
-  const parsed = tryParseEvalJson(execResult.stdout);
+    // Compatibility fallback if an older native binary rejects `--critique`
+    if (
+      execResult.exitCode === 2 &&
+      /unknown|unexpected|flag|critique/i.test(execResult.stderr || execResult.stdout)
+    ) {
+      execResult = await runSubprocess(cmdSpec.command, buildEvalArgs(false), {
+        cwd: project.rootDir,
+        signal: opts.signal,
+      });
+    }
 
-  if (execResult.exitCode !== 0 || parsed?.ok === false) {
-    const detail =
-      parsed?.error ||
-      execResult.stderr.trim() ||
-      execResult.stdout.trim() ||
-      `Sculta exited with code ${execResult.exitCode}`;
-    throw new Error(`Sculta build failed: ${detail}`);
-  }
+    const durationMs = Date.now() - startedAt;
+    const parsed = tryParseEvalJson(execResult.stdout);
 
-  if (!existsSync(absGlbPath)) {
-    throw new Error(
-      `Sculta finished without producing GLB output. Check that your script defines at least one geometry part.`,
-    );
-  }
+    if (execResult.exitCode !== 0 || parsed?.ok === false) {
+      const detail =
+        parsed?.error ||
+        execResult.stderr.trim() ||
+        execResult.stdout.trim() ||
+        `Sculta exited with code ${execResult.exitCode}`;
+      throw new Error(`Sculta build failed: ${detail}`);
+    }
 
-  const glbStat = await stat(absGlbPath);
-  if (glbStat.size === 0) {
-    throw new Error('Sculta produced an empty GLB file.');
-  }
+    if (!existsSync(absGlbPath)) {
+      throw outputError(
+        `Sculta finished without producing GLB output. Check that your script defines at least one geometry part.`,
+      );
+    }
 
-  if (cmdSpec.mode === 'npx' && !cachedNpxVersion) {
-    cachedNpxVersion = 'sculta-3d (npx)';
-  }
+    await checkOutput(absGlbPath, 'GLB');
+    const hasPreview = existsSync(absPreviewPath);
+    const hasBlueprint = opts.drawBlueprint && existsSync(absBlueprintPath);
+    if (hasPreview) await checkOutput(absPreviewPath, 'PNG');
+    if (hasBlueprint) await checkOutput(absBlueprintPath, 'SVG');
 
-  const displayName = opts.name?.trim() || slug;
+    if (cmdSpec.mode === 'npx' && !cachedNpxVersion) {
+      cachedNpxVersion = 'sculta-3d (npx)';
+    }
 
-  // Register script source for reproducibility
-  opts.signal?.throwIfAborted();
-  opts.onPersist?.();
+    opts.signal?.throwIfAborted();
+    opts.onPersist?.();
+    await rename(absScriptPath, path.join(project.rootDir, scriptRelPath));
+    await rename(absGlbPath, path.join(project.rootDir, glbRelPath));
+    if (hasPreview) await rename(absPreviewPath, path.join(project.rootDir, previewRelPath));
+    if (hasBlueprint) await rename(absBlueprintPath, path.join(project.rootDir, blueprintRelPath));
+    return { durationMs, parsed, execResult, hasPreview, hasBlueprint };
+  });
+
   await store.registerExistingAsset(project.id, scriptRelPath, {
     kind: 'script',
     category: 'script',
@@ -590,7 +617,7 @@ export async function buildScultaAsset(
   });
 
   let previewAsset: AssetItem | undefined;
-  if (existsSync(absPreviewPath)) {
+  if (hasPreview) {
     previewAsset = await store.registerExistingAsset(project.id, previewRelPath, {
       kind: 'image',
       category: 'scene',
@@ -604,7 +631,7 @@ export async function buildScultaAsset(
   }
 
   let blueprintAsset: AssetItem | undefined;
-  if (opts.drawBlueprint && existsSync(absBlueprintPath)) {
+  if (hasBlueprint) {
     blueprintAsset = await store.registerExistingAsset(project.id, blueprintRelPath, {
       kind: 'image',
       category: 'scene',
@@ -645,6 +672,7 @@ export async function renderScultaGlbView(
   store: ProjectStore,
   projectId: string,
   opts: RenderScultaViewOptions,
+  env?: NodeJS.ProcessEnv,
 ): Promise<{ previewAsset: AssetItem; durationMs: number }> {
   const project = await store.getProject(projectId);
   const absGlbPath = await store.resolveAssetAbsolutePath(
@@ -655,7 +683,7 @@ export async function renderScultaGlbView(
     throw new Error(`3D model not found: ${opts.glbRelativePath}`);
   }
 
-  const cmdSpec = await resolveScultaCommand();
+  const cmdSpec = await resolveScultaCommand(env);
   if (!cmdSpec) {
     throw new Error(
       'Sculta engine is unavailable. Install Node.js (for npx sculta-3d) or native `sculta` binary.',
@@ -668,78 +696,85 @@ export async function renderScultaGlbView(
     ? slugifyModelName(opts.outputName)
     : `${sanitizeFilename(glbStem)}-${views}-${randomUUID().slice(0, 6)}`;
   const previewRelPath = `assets/images/${outStem}.png`;
-  const absPreviewPath = path.join(project.rootDir, previewRelPath);
-  await mkdir(path.dirname(absPreviewPath), { recursive: true });
+  await mkdir(path.dirname(path.join(project.rootDir, previewRelPath)), { recursive: true });
+  const { durationMs } = await withScultaOutputs(project.rootDir, async dir => {
+    const absPreviewPath = path.join(dir, path.basename(previewRelPath));
 
-  // Prefer paired .sculta script when present (works identically in both native and WASM modes)
-  const pairedScriptPath = path.join(
-    project.rootDir,
-    'assets',
-    'scripts',
-    `${glbStem}.sculta`,
-  );
-
-  const startedAt = Date.now();
-  let execResult: ExecResult;
-
-  if (existsSync(pairedScriptPath)) {
-    execResult = await runSubprocess(
-      cmdSpec.command,
-      [
-        ...cmdSpec.prefixArgs,
-        'render',
-        '--scene',
-        '--no-strict',
-        '--out',
-        absPreviewPath,
-        '--view',
-        views,
-        '--size',
-        '768',
-        pairedScriptPath,
-      ],
-      { cwd: project.rootDir, signal: opts.signal },
+    // Prefer paired .sculta script when present (works identically in both native and WASM modes)
+    const pairedScriptPath = path.join(
+      project.rootDir,
+      'assets',
+      'scripts',
+      `${glbStem}.sculta`,
     );
-  } else {
-    const loadScript = `m = load(${JSON.stringify(absGlbPath)})\n`;
-    execResult = await runSubprocess(
-      cmdSpec.command,
-      [
-        ...cmdSpec.prefixArgs,
-        'render',
-        '--no-strict',
-        '--out',
-        absPreviewPath,
-        '--view',
-        views,
-        '--size',
-        '768',
-        '-',
-      ],
-      {
-        cwd: project.rootDir,
-        stdinText: loadScript,
-        signal: opts.signal,
-      },
-    );
-  }
 
-  const durationMs = Date.now() - startedAt;
+    const startedAt = Date.now();
+    let execResult: ExecResult;
 
-  if (execResult.exitCode !== 0 || !existsSync(absPreviewPath)) {
-    const rawErr = (execResult.stderr || execResult.stdout).trim();
-    if (/filesystem import disabled in sandboxed mode/i.test(rawErr)) {
-      throw new Error(
-        `Rendering external GLB files without a paired .sculta script requires the native Rust \`sculta\` binary (\`cargo install sculta-cli\`). You can also open this GLB in ${BRAND.displayName}'s 3D Viewport and capture any camera angle directly.`,
+    if (existsSync(pairedScriptPath)) {
+      execResult = await runSubprocess(
+        cmdSpec.command,
+        [
+          ...cmdSpec.prefixArgs,
+          'render',
+          '--scene',
+          '--no-strict',
+          '--out',
+          absPreviewPath,
+          '--view',
+          views,
+          '--size',
+          '768',
+          pairedScriptPath,
+        ],
+        { cwd: project.rootDir, signal: opts.signal },
+      );
+    } else {
+      const loadScript = `m = load(${JSON.stringify(absGlbPath)})\n`;
+      execResult = await runSubprocess(
+        cmdSpec.command,
+        [
+          ...cmdSpec.prefixArgs,
+          'render',
+          '--no-strict',
+          '--out',
+          absPreviewPath,
+          '--view',
+          views,
+          '--size',
+          '768',
+          '-',
+        ],
+        {
+          cwd: project.rootDir,
+          stdinText: loadScript,
+          signal: opts.signal,
+        },
       );
     }
-    throw new Error(
-      `Sculta render failed: ${rawErr || `exit code ${execResult.exitCode}`}`,
-    );
-  }
 
-  opts.signal?.throwIfAborted();
-  opts.onPersist?.();
+    const durationMs = Date.now() - startedAt;
+
+    if (execResult.exitCode !== 0 || !existsSync(absPreviewPath)) {
+      const rawErr = (execResult.stderr || execResult.stdout).trim();
+      if (/filesystem import disabled in sandboxed mode/i.test(rawErr)) {
+        throw new Error(
+          `Rendering external GLB files without a paired .sculta script requires the native Rust \`sculta\` binary (\`cargo install sculta-cli\`). You can also open this GLB in ${BRAND.displayName}'s 3D Viewport and capture any camera angle directly.`,
+        );
+      }
+      if (execResult.exitCode === 0) throw outputError('Sculta finished without producing PNG output.');
+      throw new Error(
+        `Sculta render failed: ${rawErr || `exit code ${execResult.exitCode}`}`,
+      );
+    }
+
+    await checkOutput(absPreviewPath, 'PNG');
+    opts.signal?.throwIfAborted();
+    opts.onPersist?.();
+    await rename(absPreviewPath, path.join(project.rootDir, previewRelPath));
+    return { durationMs };
+  });
+
   const previewAsset = await store.registerExistingAsset(project.id, previewRelPath, {
     kind: 'image',
     category: 'scene',

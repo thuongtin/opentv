@@ -1,3 +1,4 @@
+import type { DownloadMode } from './downloadDiagnostics.ts';
 import type { Logger } from 'electron-updater';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,15 +26,16 @@ export function configureFeed(autoUpdater: import('electron-updater').AppUpdater
 }
 
 // electron-updater 6.8 exposes no mode in downloadPromise. Observe the
-// range transfer and full fallback locally. Only the final boolean leaves here.
-export function observeDownloadMode(logger: Logger, setDifferential: (value: boolean) => void): Logger {
+// range transfer and full fallback locally. Only bounded mode values leave here.
+export function observeDownloadMode(logger: Logger, setMode: (value: DownloadMode) => void): Logger {
   return {
     info(message) {
-      if (typeof message === 'string' && message.startsWith('Differential download:')) setDifferential(true);
+      if (typeof message === 'string' && message.startsWith('Differential download:')) setMode('delta');
+      if (typeof message === 'string' && message.startsWith('Unable to locate previous update.zip for differential download')) setMode('no_cache');
       logger.info(message);
     },
     error(message) {
-      if (typeof message === 'string' && message.startsWith('Cannot download differentially,')) setDifferential(false);
+      if (typeof message === 'string' && message.startsWith('Cannot download differentially,')) setMode('fallback');
       logger.error(message);
     },
     warn: logger.warn.bind(logger),

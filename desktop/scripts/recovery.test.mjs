@@ -13,6 +13,7 @@ import { desktopRecovery } from '../src/desktopRecovery.ts';
 import { guardRenderer, RendererCrashLoopBreaker } from '../src/rendererGuard.ts';
 import { superviseSidecar } from '../src/sidecarSupervisor.ts';
 import { DesktopSidecarManager } from '../src/sidecar.ts';
+import { sidecarFacts } from '../src/sidecar-failure.ts';
 
 for (const mode of ['fallback', 'ephemeral']) test(`a managed exit notifies once, reuses its ${mode} port and ignores a requested stop`, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-supervisor-'));
@@ -208,7 +209,7 @@ test('responsive cancels timers and stale dialogs, a hung reload goes through th
   const webContents = Object.assign(new EventEmitter(), {
     reload: () => trace.push('reload'), forcefullyCrashRenderer: () => trace.push('force'),
   });
-  const win = Object.assign(new EventEmitter(), { webContents });
+  const win = Object.assign(new EventEmitter(), { webContents, isDestroyed: () => false });
   const prompt = Promise.withResolvers();
   guardRenderer(win, {
     active: () => true, locale: () => 'en-US', hung: () => trace.push('hung'), reload: webContents.reload,
@@ -240,6 +241,28 @@ test('responsive cancels timers and stale dialogs, a hung reload goes through th
     { reason: 'killed', code: 1, paused: false }, { reason: 'crashed', code: 1, paused: false },
     { reason: 'launch-failed', code: 1, paused: true },
   ]);
+});
+
+test('a forced renderer reload cannot become a crash or restart during quit', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let active = true;
+  const contents = Object.assign(new EventEmitter(), {
+    forcefullyCrashRenderer() { active = false; },
+  });
+  const win = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false });
+  guardRenderer(win, {
+    active: () => active, locale: () => 'en-US', hung() {},
+    dialogs: { showMessageBox: async () => ({ response: 1 }) },
+    afterCanvasSave: async (_, proceed) => proceed(),
+    crashDuringClose: assert.fail, crashed: assert.fail, reload: assert.fail,
+  });
+  win.emit('unresponsive');
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.equal(active, false);
+  contents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
+  win.webContents = new EventEmitter();
+  contents.emit('render-process-gone', {}, { reason: 'oom', exitCode: 1 });
 });
 
 test('early supervised boot shares one child and follows a restart during splash', async t => {
@@ -710,4 +733,104 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
       if (scenario === 'one unreadable file') assert.equal(stores[36881].extra, 'other readable file');
     });
   }
+});
+
+test('late IPC errors during teardown cannot replace the first readiness failure', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'sidecar startup-'));
+  const manager = new DesktopSidecarManager({
+    appRoot: root, projectsDir: root, packaged: true,
+    onSpawn(child) {
+      child.once('message', () => queueMicrotask(() => child.emit('error', new Error('late cleanup error'))));
+    },
+  });
+  t.after(async () => {
+    await manager.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(path.join(root, 'server'));
+  await writeFile(path.join(root, 'server/index.mjs'), `
+    process.on('message', () => process.exit(0));
+    process.send({ type: 'opentv:ready', url: 'http://localhost:8888' });
+  `);
+  await assert.rejects(manager.start(), error => {
+    assert.match(error.message, /Unexpected backend origin/);
+    assert.deepEqual(sidecarFacts(error), { sidecar_failure: 'origin', sidecar_cleanup: 'clean', sidecar_exit: 'zero', sidecar_stop_action: 'shutdown' });
+    return true;
+  });
+  assert.equal(manager.isRunning(), false);
+});
+
+test('cancelling a failed spawn never waits for an impossible exit', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'sidecar-spawn-'));
+  let controller = new AbortController();
+  const previous = process.env.OPENTV_NODE_BINARY;
+  const manager = new DesktopSidecarManager({
+    appRoot: root, projectsDir: root, packaged: true,
+    onSpawn: () => controller?.abort(),
+  });
+  t.after(async () => {
+    if (previous === undefined) delete process.env.OPENTV_NODE_BINARY;
+    else process.env.OPENTV_NODE_BINARY = previous;
+    await manager.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  process.env.OPENTV_NODE_BINARY = path.join(root, 'missing-runtime');
+  await mkdir(path.join(root, 'server'));
+  await writeFile(path.join(root, 'server/index.mjs'), '');
+  await assert.rejects(manager.start(controller.signal), error => {
+    assert.match(error.message, /cancelled/);
+    assert.deepEqual(sidecarFacts(error), { sidecar_failure: 'cancelled' });
+    return true;
+  });
+  assert.equal(manager.isRunning(), false);
+  controller = undefined;
+  await assert.rejects(manager.start(), error => {
+    assert.deepEqual(sidecarFacts(error), { sidecar_failure: 'spawn', sidecar_errno: 'ENOENT' });
+    return true;
+  });
+});
+
+test('concurrent initial callers share one failure without starting a retry loop', async t => {
+  const failure = new Error('boot');
+  let attempts = 0;
+  const { service, tick } = supervise(t, {
+    async start() { attempts++; throw failure; },
+  });
+  const first = service.start();
+  assert.equal(first, service.start());
+  await assert.rejects(first, error => error === failure);
+  await tick(120_000);
+  assert.equal(service.paused, true);
+  assert.equal(attempts, 1);
+  await service.stop();
+});
+
+test('a disconnect before external termination preserves the later exit during cleanup', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'sidecar-external-'));
+  const manager = new DesktopSidecarManager({
+    appRoot: root, projectsDir: root, packaged: true,
+    onSpawn(child) {
+      child.once('message', () => {
+        // Force the order seen on macOS even when the host delivers exit first.
+        // Model an accepted IPC request, avoiding an OS-specific EPIPE fallback.
+        t.mock.method(child, 'send', () => true);
+        child.kill('SIGKILL');
+        child.emit('disconnect');
+      });
+    },
+  });
+  t.after(async () => {
+    await manager.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(path.join(root, 'server'));
+  await writeFile(path.join(root, 'server/index.mjs'), "process.on('message', () => {}); process.send('waiting');");
+  await assert.rejects(manager.start(), error => {
+    const facts = sidecarFacts(error);
+    assert.equal(facts.sidecar_failure, 'disconnect');
+    assert.equal(facts.sidecar_exit, 'SIGKILL');
+    assert.equal(facts.sidecar_stop_action, 'shutdown');
+    assert.equal(facts.sidecar_cleanup, 'abnormal');
+    return true;
+  });
 });

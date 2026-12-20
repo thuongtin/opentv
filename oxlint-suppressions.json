@@ -1410,14 +1410,6 @@
       "count": 2
     }
   },
-  "server/remake/face-detect.ts": {
-    "od/no-cjk-literal": {
-      "count": 1
-    },
-    "od/no-swallowed-catch": {
-      "count": 2
-    }
-  },
   "server/remake/keyframe-review.ts": {
     "od/no-cjk-literal": {
       "count": 10
@@ -3428,19 +3420,9 @@
       "count": 2
     }
   },
-  "web/src/components/remake/BeforeAfterStage.tsx": {
-    "od/no-swallowed-catch": {
-      "count": 3
-    }
-  },
   "web/src/components/remake/ProductionSettings.tsx": {
     "od/no-cjk-literal": {
       "count": 55
-    }
-  },
-  "web/src/components/remake/RemakeLaunchpad.tsx": {
-    "od/no-swallowed-catch": {
-      "count": 3
     }
   },
   "web/src/components/remake/adapt-input.ts": {

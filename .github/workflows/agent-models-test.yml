@@ -70,10 +70,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # PRs: Linux only. Pushes to main: Linux + Windows. macOS runners are scarce
+        # PRs and pushes to main: Linux + Windows. macOS runners are scarce
         # (jobs get cancelled before starting under capacity pressure), so macOS
         # runs only on the nightly schedule and manual dispatch.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || github.event_name == 'push' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'push') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: >-
       ${{
         matrix.os == 'ubuntu-latest' && 'blacksmith-4vcpu-ubuntu-2404' ||
@@ -101,6 +101,7 @@ jobs:
       - uses: ./.github/actions/setup-test-browser
         if: runner.os == 'Linux'
       - name: Test agent models with a temporary home
+        shell: bash
         env:
           OPENTV_TEST_ARTIFACTS: ${{ runner.temp }}/test-results
           OPENTV_TEST_CONCURRENCY: ${{ runner.os == 'Linux' && '4' || '' }}
@@ -128,6 +129,11 @@ jobs:
           NO_PROXY: localhost,127.0.0.1,[::1]
         run: |
           node -e "for (const name of ['HOME','APPDATA','LOCALAPPDATA','XDG_CONFIG_HOME','AMR_HOME']) require('node:fs').mkdirSync(process.env[name], { recursive: true })"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            for attempt in 1 2 3; do
+              node --test --test-name-pattern="DSH cancellation wins" tests/agents/local-model-launch.test.ts
+            done
+          fi
           node scripts/test-offline.mjs --agents
       - name: Report offline test history
         if: ${{ !cancelled() }}

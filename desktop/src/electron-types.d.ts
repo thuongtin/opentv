@@ -99,6 +99,7 @@ declare module 'electron' {
     hide(): void;
     focus?(options?: { steal?: boolean }): void;
     on(event: 'child-process-gone', listener: (event: unknown, details: { type: string; reason: string; exitCode: number }) => void): void;
+    on(event: 'browser-window-created', listener: (event: unknown, window: BrowserWindow) => void): void;
     on(event: 'before-quit', listener: (event: { preventDefault(): void }) => void): void;
     on(event: 'open-file' | 'open-url', listener: (event: { preventDefault(): void }, path: string) => void): void;
     on(event: 'second-instance', listener: (event: unknown, argv: string[], cwd: string, data: unknown) => void): void;

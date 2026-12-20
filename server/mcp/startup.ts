@@ -1,5 +1,5 @@
 import type { McpSession } from './session.ts';
-import { observeConnection } from '../connection-tracking.ts';
+import { autoConnectResult, observeConnection } from '../connection-tracking.ts';
 import type { OpenTvTracker } from '../tracking.ts';
 import { installManagedCliShim, shouldSyncCliShimOnStartup } from './cli-shim.ts';
 import { bootstrapDetectedMcpHosts, shouldAutoConnectMcpOnStartup, syncInstalledMcpHosts } from './hosts.ts';
@@ -27,7 +27,7 @@ export async function syncStartupIntegrations(options: {
     try {
       const result = await observeConnection(tracker, undefined, 'auto_connect',
         () => bootstrapDetectedMcpHosts({ ...hosts, endpoint }),
-        value => value.failedHosts?.length ? false : value.connectedHosts.length ? true : undefined);
+        autoConnectResult);
       connected.push(...result.connectedHosts);
       failed.push(...result.failedHosts ?? []);
     } catch {

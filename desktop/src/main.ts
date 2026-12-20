@@ -18,7 +18,7 @@ import { parseUiLocale, type UiLocale } from '../../shared/ui-preferences.ts';
 import { isAllowedExternalUrl } from '../../shared/external-urls.ts';
 import type { UpdateChannel } from './updatePolicy.ts';
 import type { createDesktopUpdates } from './updates.ts';
-import { createShutdown, updateErrorCategory } from './shutdown.ts';
+import { createShutdown, onWindowsSessionEnd, updateErrorCategory } from './shutdown.ts';
 import { prepareInstallUnlessRelaunching, stopThenRelaunch, type PendingRelaunch } from './relaunch.ts';
 import { toastRequest, updateReadiness } from './updateActivation.ts';
 import { createDesktopTracker } from './desktopTracking.ts';
@@ -247,6 +247,7 @@ async function drainActivations(): Promise<void> {
 const health = tracker && createSessionHealth(
   tracker, profile, app.getVersion(), isCandidate ? 'candidate' : 'stable', { sessionId: tracker.processSessionId, warm: warmProfile, incidentId: diagnostics.incidentId });
 app.on('quit', () => health?.end());
+if (platform === 'win32') onWindowsSessionEnd(app, () => { health?.end('windows_session_end'); diagnostics.endSession(); });
 const performanceTracker = !candidate && updateChannel === 'stable' ? tracker : undefined;
 let updateTracking: ReturnType<typeof createUpdateTracking> | undefined;
 let loadingTracking: Promise<void> | undefined;
@@ -278,12 +279,9 @@ const recovery = desktopRecovery({
 shutdown = createShutdown(
   () => stopThenRelaunch(() => recovery.stop(), () => relaunchAfterStop,
     () => diagnostics.logger.log('main', 'warn', 'relaunch_after_failed_sidecar_stop')),
-  automatic => {
-    if (automatic !== undefined && relaunch && (startupProbe || reopenRequested || pending.length)) {
-      return relaunch.afterCommit(profile, app, automatic, pending);
-    }
-    app.quit();
-  },
+  (automatic, rejected) => automatic !== undefined && relaunch && (startupProbe || reopenRequested || pending.length)
+    ? relaunch.afterCommit(profile, app, automatic, pending, rejected)
+    : app.quit(),
   reason => {
     const t = strings();
     const detail = reason === 'move' ? updates!.installMessages![currentLocale()].detail : reason === 'withdrawn' ? t.withdrawn : reason === 'offline' ? t.offline :
@@ -291,7 +289,9 @@ shutdown = createShutdown(
     dialog.showErrorBox(BRAND.displayName, detail);
   },
   {
+    platform,
     report: (event, afterStop) => updateTracking?.report(event, afterStop),
+    flushFailure: () => updateTracking?.flush(),
     beforeRestart: target => relaunch?.saveRestart(profile, target, pending, mainWindow, sidecarAppUrl),
     async flush() {
       // Only after the final update check can the pending discard commit.
@@ -744,7 +744,6 @@ async function createMainWindow(preferences: typeof startupPreferences, initial:
     waking = false;
     if (!closing && !shutdown.active) health?.warmLaunch();
   });
-  win.on('session-end', () => { health?.end(); diagnostics.endSession(); });
   win.once('ready-to-show', () => {
     if (closing || startupFailed || shutdown.active) return;
     revealed = true;
@@ -1029,7 +1028,7 @@ function createUpdates(create: typeof createDesktopUpdates) {
 void app.whenReady().then(async () => {
   timing.mark('electron_ready');
   health?.electronReady();
-  if (platform !== 'win32') powerMonitor.on('shutdown', () => { health?.end(); diagnostics.endSession(); });
+  if (platform !== 'win32') powerMonitor.on('shutdown', () => { health?.end('power_shutdown'); diagnostics.endSession(); });
   app.setName(BRAND.displayName);
 
   if (!startupPreferences.locale && nativeLocale === 'system') {

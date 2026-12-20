@@ -56,6 +56,7 @@ export function createDesktopUpdates(options: UpdateOptions, loadEngine = () => 
   let engine: ReturnType<typeof import('./updateEngine.ts').createUpdateEngine> | undefined;
   let startup: ReturnType<typeof setTimeout> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let transferRetry: ReturnType<typeof setTimeout> | undefined;
   let pending: Promise<void> | undefined;
   let cleaning: Promise<void> | undefined;
   let manual = false;
@@ -81,12 +82,13 @@ export function createDesktopUpdates(options: UpdateOptions, loadEngine = () => 
     minimum = next;
     recommended = suggestion;
     background = config.killSwitches?.autoUpdateDownload !== false;
+    if (!background) clearTimeout(transferRetry);
     engine?.applyPolicy(minimum, background);
     if (!minimum && !engine?.mandatory) clearTimeout(retry);
     resumePolicyCheck();
   }
 
-  async function run(source: UpdateTrigger) {
+  async function run(source: UpdateTrigger, retrying: boolean) {
     if (!enabled) return 'development' as const;
     const [module] = await Promise.all([engine ? undefined : loadEngine(), options.initialize?.()]);
     if (stopped) return;
@@ -97,7 +99,7 @@ export function createDesktopUpdates(options: UpdateOptions, loadEngine = () => 
       }, () => { policyCheck = false; });
       engine.applyPolicy(minimum, background);
     }
-    return engine!.run(source);
+    return engine!.run(source, retrying);
   }
 
   function canCleanCache() {
@@ -116,19 +118,29 @@ export function createDesktopUpdates(options: UpdateOptions, loadEngine = () => 
     };
   }
 
-  function check(source: UpdateTrigger): Promise<void> {
+  function check(source: UpdateTrigger, retrying = false): Promise<void> {
+    if (retrying && (!started || !background || stopped || engine?.closing)) return Promise.resolve();
     // A click can join a background check, including its download and prompt.
     clearTimeout(startup);
+    clearTimeout(transferRetry);
     if (source === 'manual') manual = true;
-    if (cleaning) return cleaning.then(() => check(source));
+    if (cleaning) return cleaning.then(() => check(source, retrying));
     if (pending) return pending;
     clearTimeout(retry);
     status?.(null);
-    pending = run(source)
+    pending = run(source, retrying)
       .then(async result => {
         // One metadata-only check can invalidate an older download. The
         // second check runs without a staged package and can fetch the new one.
-        if (result === 'refresh') result = await run(manual ? 'manual' : source);
+        if (result === 'refresh') result = await run(manual ? 'manual' : source, retrying && !manual);
+        if (result === 'transient') {
+          // Start a fresh check so a withdrawn payload can never be retried.
+          if (!retrying && !manual && started && background && !stopped && !engine?.closing) {
+            transferRetry = setTimeout(() => { void check('scheduled', true); }, 30_000);
+            transferRetry.unref();
+          }
+          return 'download' as const;
+        }
         return result === 'refresh' ? 'failed' as const : result;
       })
       .catch(error => {
@@ -167,6 +179,7 @@ export function createDesktopUpdates(options: UpdateOptions, loadEngine = () => 
     return () => {
       clearTimeout(startup);
       started = false;
+      clearTimeout(transferRetry);
       clearTimeout(interval);
       clearTimeout(retry);
       clearTimeout(wake);

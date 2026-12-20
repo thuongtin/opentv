@@ -1,9 +1,12 @@
+import { dshDiagnostics } from './agents/dsh-errors.ts';
+import { localDiagnostics } from './providers/local-diagnostics.ts';
 import type { TrackingIdentity, SaveInstallationAttributionOptions, RequestTrackingContext, BrowserRuntimeConfigOptions, OpenTvTrackerOptions } from './tracking-inputs.ts';
 export type { TrackingIdentity, SaveInstallationAttributionOptions, RequestTrackingContext, BrowserRuntimeConfigOptions, OpenTvTrackerOptions } from './tracking-inputs.ts';
+import { mcpMutationProperties } from './tracking-inputs.ts';
 import type { TurnFinished, ToolCallFinished, GenerationFinished, ExportFinished, WorkCreated, WorkflowRunFinished } from './tracking-inputs.ts';
 import { preferenceVersion, readTelemetryPreferenceFileSync } from './tracking-preference.ts';
 import { telemetryConsent } from '../shared/telemetry-consent.ts';
-import { AUTH_STAGES, LOGIN_ERRORS, type AuthStage, type LoginError } from '../shared/account-login.ts';
+import { AUTH_STAGES, LOGIN_ERRORS, safeLoginDiagnostics, type LoginDiagnostics, type AuthStage, type LoginError } from '../shared/account-login.ts';
 import { endpoints } from '../shared/api-environment.ts';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
@@ -55,7 +58,6 @@ import {
   TRACKING_UUID_RE,
   UTM_PARAM_KEYS,
   type BrowserTrackingRuntimeConfig,
-  type OpenTvHookId,
   type TracertEnvironment,
   type TrackingConfigFile,
   type TrackingLockReason,
@@ -686,17 +688,17 @@ export class OpenTvTracker extends OpenTvTrackingClient {
   }
 
   trackAccountSignInFinished(input: {
-    hookId?: OpenTvHookId | string;
+    hookId?: string;
     entryId?: string;
     entryOccurredAt?: string;
     outcome: 'success' | 'failure' | 'cancelled' | 'timeout';
     authStage?: AuthStage;
+    diagnostics?: LoginDiagnostics;
     exitCode?: number;
     durationMs: number;
     error?: unknown;
     ctx?: RequestTrackingContext;
   }): void {
-    const hookId = parseOpenTvHookId(input.hookId) ?? 'settings_account_signin';
     const entryId = parseTrackingUuid(input.entryId) ?? randomUUID();
     const entryOccurredAt =
       input.entryOccurredAt && Number.isFinite(Date.parse(input.entryOccurredAt))
@@ -707,11 +709,12 @@ export class OpenTvTracker extends OpenTvTrackingClient {
       {
         source_product: OPENTV_PRODUCT,
         source_detail: 'opentv_studio_login',
-        hook_id: hookId,
+        hook_id: parseOpenTvHookId(input.hookId) ?? 'settings_account_signin',
         entry_id: entryId,
         entry_occurred_at: entryOccurredAt,
         outcome: input.outcome,
         duration_ms: Math.max(0, Math.round(input.durationMs)),
+        ...safeLoginDiagnostics(input.diagnostics),
         ...(input.authStage && AUTH_STAGES.includes(input.authStage) ? { auth_stage: input.authStage } : {}),
         ...(Number.isInteger(input.exitCode) ? { exit_code: input.exitCode } : {}),
         ...(input.outcome !== 'success' && input.error !== undefined
@@ -750,13 +753,12 @@ export class OpenTvTracker extends OpenTvTrackingClient {
     const model = normalizeTrackingModelId(input.model, input.billingRoute, input.modelProvider);
     const reason = input.outcome !== 'success' ? input.outcome :
       !input.modelProvider && (!input.model || input.model === 'local:previous-frame') ? 'no_model_required' : 'not_reported';
-    this.capture(
-      'generation_finished',
-      {
+    this.capture('generation_finished', {
         generation_id: input.generationId,
         task_id: input.taskId ?? input.generationId,
         task_id_source: input.taskId ? 'platform' : 'local',
         http_status: input.httpStatus,
+        ...(input.billingRoute === 'local' ? localDiagnostics(input.localEngine, input.error, input.outcome === 'failure') : {}),
         requeue_429_count: input.requeues,
         t1_ms: input.stages[0], t2_ms: input.stages[1], t3_ms: input.stages[2],
         t4_ms: input.stages[3], t5_ms: input.stages[4],
@@ -865,6 +867,7 @@ export class OpenTvTracker extends OpenTvTrackingClient {
     this.capture(
       'turn_finished',
       {
+        ...(input.agentId === 'dsh' && input.outcome === 'failure' ? dshDiagnostics(input.error) : {}),
         ...(workId ? { work_id: workId } : {}),
         ...(input.chatId ? { chat_id: input.chatId } : {}),
         ...(input.turnId ? { turn_id: input.turnId } : {}),
@@ -891,9 +894,7 @@ export class OpenTvTracker extends OpenTvTrackingClient {
         ...(input.outcome !== 'success' && input.error !== undefined
           ? { error_category: classifyTrackingError(input.error) }
           : {}),
-      },
-      input.ctx,
-    );
+      }, input.ctx);
   }
 
   trackFeedbackSubmitted(input: {
@@ -930,25 +931,19 @@ export class OpenTvTracker extends OpenTvTrackingClient {
   }
 
   trackToolCallFinished(input: ToolCallFinished): void {
-    this.capture(
-      'tool_call_finished',
-      {
-        tool_name: input.toolName,
-        client_app: input.clientApp ?? 'none',
-        work_id: toTrackingWorkId(input.workId) ?? 'none',
-        chat_id: input.chatId ?? 'none',
-        turn_id: input.turnId ?? 'none',
-        transport: input.transport,
-        duration_ms: Math.max(0, Math.round(input.durationMs)),
-        outcome: input.outcome,
-        ...(input.outcome !== 'success' && input.error !== undefined
-          ? { error_category: classifyTrackingError(input.error) }
-          : {}),
-      },
-      {
-        ...input.ctx,
-        surface: input.ctx?.surface ?? 'external_mcp',
-      },
-    );
+    this.capture('tool_call_finished', {
+      tool_name: input.toolName,
+      ...mcpMutationProperties(input.mutation),
+      client_app: input.clientApp ?? 'none',
+      work_id: toTrackingWorkId(input.workId) ?? 'none',
+      chat_id: input.chatId ?? 'none',
+      turn_id: input.turnId ?? 'none',
+      transport: input.transport,
+      duration_ms: Math.max(0, Math.round(input.durationMs)),
+      outcome: input.outcome,
+      ...(input.outcome !== 'success' && input.error !== undefined
+        ? { error_category: classifyTrackingError(input.error) }
+        : {}),
+    }, { ...input.ctx, surface: input.ctx?.surface ?? 'external_mcp' });
   }
 }

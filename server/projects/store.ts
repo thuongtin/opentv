@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { FileCache } from '../file-cache.ts';
 import { pipeline } from 'node:stream/promises';
+import { commitImportedAsset } from './import-cancellation.ts';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import {
   type FileHandle,
@@ -1789,7 +1790,7 @@ export class ProjectStore {
   async importAssetFile(
     projectId: string,
     sourceAbsPath: string,
-    opts: Omit<SaveAssetBufferOptions, 'buffer'>,
+    opts: Omit<SaveAssetBufferOptions, 'buffer'> & { deferCover?: (publish: () => Promise<void>) => void },
     opened?: { handle: FileHandle; signal: AbortSignal },
   ): Promise<AssetItem> {
     const project = await this.getProject(projectId);
@@ -1825,7 +1826,6 @@ export class ProjectStore {
     } else {
       await copyFile(sourceAbsPath, absPath);
     }
-
     const hasExplicitDims = hasDimensions(opts);
     const probedDims =
       kind === 'image' && !hasExplicitDims
@@ -1870,12 +1870,12 @@ export class ProjectStore {
       createdAt: new Date().toISOString(),
     };
 
-    await this.updateAssetIndex(project, (index) => {
-      index[item.relativePath] = item;
-    });
+    const signal = opened?.signal ?? opts.signal;
+    await this.updateAssetIndex(project, index => commitImportedAsset(index, item.relativePath, item, absPath, signal));
 
-    await this.ensureProjectCover(project, kind, relativePath, absPath, opened?.signal ?? opts.signal);
-
+    const publish = () => this.ensureProjectCover(project, kind, relativePath, absPath, signal);
+    if (opts.deferCover) opts.deferCover(publish);
+    else await publish();
     return item;
   }
 

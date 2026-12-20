@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ChildProcessRegistry, runCommand, spawnManaged, stopChild } from '../server/child-processes.ts';
+import { ChildProcessRegistry, runCommand, spawnManaged, stopAndCloseChild, stopChild } from '../server/child-processes.ts';
 import { killSidecarTree, watchSidecarGroups } from '../desktop/src/sidecar-process.ts';
 
 // The grandchild inherits stdout and ignores TERM. A close event on the
@@ -19,6 +19,28 @@ const wrapper = `
   const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], {stdio: 'inherit'});
   setInterval(() => {}, 1000);
 `;
+
+test('cancellation closes inherited pipes even after the wrapper exits', { timeout: 5000 }, async t => {
+  // Use plain spawn to model a wrapper whose worker survived its exit.
+  const parent = spawn(process.execPath, ['-e', `
+    const worker = require('node:child_process').spawn(process.execPath,
+      ['-e', 'setTimeout(() => {}, 10000)'], {
+        // Escape the Windows wrapper's kill-on-close job but keep its pipes.
+        detached: true, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
+      });
+    require('node:fs').writeSync(1, String(worker.pid));
+    process.exit(0);
+  `], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const exited = once(parent, 'exit');
+  const [data] = await once(parent.stdout, 'data');
+  const pid = Number(data.toString().trim());
+  assert.ok(Number.isInteger(pid) && pid > 1);
+  t.after(() => { process.kill(pid, 'SIGKILL'); });
+  await exited;
+  assert.ok(process.kill(pid, 0));
+  await stopAndCloseChild(parent);
+  assert.ok(parent.stdout.destroyed && parent.stderr.destroyed);
+});
 
 test('shutdown stops a managed process tree without stopping another registry', { timeout: 10000 }, async t => {
   const first = new ChildProcessRegistry();

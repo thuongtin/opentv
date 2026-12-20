@@ -2,7 +2,7 @@ import { BRAND } from '../../shared/brand.ts';
 import { authorization, type McpSession } from './session.ts';
 import { stringify as stringifyYaml } from 'yaml';
 import { mediaType, trustedSource, type Peer } from '../request-guard.ts';
-import { randomUUID } from 'node:crypto';
+import { sessions, fallbackState, createSession, type HttpSessionRecord } from './http-sessions.ts';
 import path from 'node:path';
 import { buildCursorMcpDeeplink, buildVsCodeMcpDeeplink } from '../../shared/external-urls.ts';
 import { closeEventStreamOnAbort } from '../events.ts';
@@ -35,13 +35,11 @@ import {
   readMcpResourceByUri,
   type McpDeps,
   type McpResourceCatalogEntry,
-  type McpSessionState,
   type McpToolCatalogEntry,
 } from './tools.ts';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-const SESSION_TTL_MS = 30 * 60_000;
-const MAX_SESSIONS = 128;
+
 const SUPPORTED_PROTOCOL_VERSIONS = [
   '2025-11-25',
   '2025-06-18',
@@ -565,41 +563,6 @@ export function getClientConfigs(
   };
 }
 
-interface HttpSessionRecord {
-  id: string;
-  lastActiveAt: number;
-  turnKey?: string;
-  clientApp?: string;
-  state: McpSessionState;
-}
-
-const sessions = new Map<string, HttpSessionRecord>();
-const fallbackState: McpSessionState = {};
-
-function pruneSessions(): void {
-  const now = Date.now();
-  for (const [id, session] of sessions) {
-    if (now - session.lastActiveAt > SESSION_TTL_MS) {
-      sessions.delete(id);
-    }
-  }
-}
-
-function createSession(): HttpSessionRecord {
-  pruneSessions();
-  if (sessions.size >= MAX_SESSIONS) {
-    const oldestKey = sessions.keys().next().value;
-    if (oldestKey) sessions.delete(oldestKey);
-  }
-  const session: HttpSessionRecord = {
-    id: randomUUID(),
-    lastActiveAt: Date.now(),
-    state: {},
-  };
-  sessions.set(session.id, session);
-  return session;
-}
-
 function corsHeaders(
   allowedOrigin?: string,
   extra: Record<string, string> = {},
@@ -798,6 +761,7 @@ export async function handleMcpHttp(
     if (!sessionHeader || !sessions.has(sessionHeader)) {
       return new Response(null, { status: 404, headers: corsHeaders(allowedOrigin) });
     }
+    for (const pending of sessions.get(sessionHeader)!.pending.values()) pending.abort();
     sessions.delete(sessionHeader);
     return new Response(null, { status: 204, headers: corsHeaders(allowedOrigin) });
   }
@@ -954,9 +918,32 @@ export async function handleMcpHttp(
 
   const responses: Array<Record<string, unknown>> = [];
   for (const msg of messages) {
-    const reply = await handleJsonRpcMessage(msg, mcpDeps);
-    if (reply !== null) {
-      responses.push(reply);
+    const rpc = msg as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: { requestId?: unknown; name?: unknown } } | null;
+    const id = rpc?.id;
+    if (!turn && rpc?.jsonrpc === '2.0' && rpc.method === 'notifications/cancelled' && id === undefined) {
+      const target = rpc.params?.requestId;
+      if (typeof target === 'number' || typeof target === 'string') session?.pending.get(target)?.abort();
+      continue;
+    }
+    if (!turn && rpc?.jsonrpc === '2.0' && rpc.method === 'tools/call' &&
+      (rpc.params?.name === 'opentv_run_node' || rpc.params?.name === 'opentv_import_asset') &&
+      (typeof id === 'number' || typeof id === 'string')) {
+      if (session?.pending.has(id)) {
+        responses.push({ jsonrpc: '2.0', id, error: { code: -32600, message: 'Request ID already active' } });
+        continue;
+      }
+      const controller = new AbortController();
+      session?.pending.set(id, controller);
+      try {
+        const signal = AbortSignal.any([req.signal, controller.signal]);
+        const reply = await handleJsonRpcMessage(msg, { ...mcpDeps, signal });
+        if (reply) responses.push(reply);
+      } finally {
+        session?.pending.delete(id);
+      }
+    } else {
+      const reply = await handleJsonRpcMessage(msg, mcpDeps);
+      if (reply) responses.push(reply);
     }
   }
 

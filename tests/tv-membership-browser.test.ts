@@ -338,3 +338,258 @@ test('Membership compares effective unit prices separately from regular output a
   const seen = await dock.evaluate(() => (window as unknown as { __dockCosts: string[] }).__dockCosts);
   assert.deepEqual([...new Set(seen)], ['单次预计扣费 $0 · 并发 1']);
 });
+
+test('Membership tabs cooperate with direct top-up resume, wallet errors, and sidebar login', async t => {
+  const executablePath = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(file => file && existsSync(file));
+  const webDistDir = path.resolve(import.meta.dirname, '../web/dist');
+  if (!executablePath || !existsSync(path.join(webDistDir, 'index.html'))) {
+    return t.skip('Requires Chrome and npm run build');
+  }
+  const home = await mkdtemp(path.join(os.tmpdir(), 'tv-membership-topup-'));
+  const fixture = manageOpenDesignFixture(t, home);
+  fixture.setEnvironment({
+    HOME: home, USERPROFILE: home, AMR_HOME: home, LOCALAPPDATA: home, XDG_DATA_HOME: home,
+    PATH: '/usr/bin:/bin', OPENTV_VELA_BIN: path.join(home, 'no-vela'), OPENTV_TELEMETRY: '0',
+    OPENTV_PRISM_ENV: 'off',
+  });
+  const handle = await createServer({
+    membershipConfig: async () => null,
+    port: 0, host: '127.0.0.1', projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'tv.json'),
+    templatesPath: path.join(home, 'templates.json'), webDistDir, enableWatcher: false, writeRuntimeState: false,
+  });
+  fixture.trackStudio(handle);
+  const { url } = await handle.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--no-sandbox', '--disable-gpu'] });
+
+  const activeCampaignData = (workspaceId?: string) => ({
+    config: membershipConfig.parse({
+      ...config,
+      campaign: {
+        ...config.campaign,
+        startsAt: new Date(Date.now() - 3_600_000).toISOString(),
+        endsBefore: new Date(Date.now() + 604_800_000).toISOString(),
+      },
+    }),
+    ...(workspaceId ? { workspaceId } : {}),
+    offers: config.plans.flatMap(({ tier }, i) => ([
+      { tier, interval: 'month', action: 'purchase', dueUsd: [80, 160, 300][i], renewalUsd: [100, 200, 300][i], mediaUsd: [120, 300, 700][i] },
+      { tier, interval: 'year', action: 'purchase', dueUsd: [720, 1200, 2400][i], renewalUsd: [1200, 2400, 3600][i], mediaUsd: [120, 300, 700][i] },
+    ])),
+    grants: [],
+    quotes: [],
+    discounts: [],
+  });
+
+  // 1. Web mode: slow membership load + signed-out top-up -> active campaign arrives -> resume banner stays visible on wallet tab.
+  const webPage = await browser.newPage();
+  webPage.setDefaultTimeout(8000);
+  await webPage.setRequestInterception(true);
+  let webSignedIn = false;
+  const releaseWebMembership = Promise.withResolvers<void>();
+  t.after(() => releaseWebMembership.resolve());
+  const webRecharges: Array<Record<string, unknown>> = [];
+  webPage.on('request', req => {
+    const target = new URL(req.url());
+    const respond = (data: unknown, status = 200) =>
+      req.respond({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (target.origin !== url && target.protocol !== 'data:') return void req.abort();
+    if (target.pathname === '/api/pricing/go') return void respond([]);
+    if (target.pathname === '/api/models') return void respond({ models: [] });
+    if (target.pathname === '/api/account/status') {
+      return void respond({
+        account: webSignedIn
+          ? { signedIn: true, userId: 'u-1', workspaceId: 'A', accountScope: 'scope-web-merge' }
+          : { signedIn: false, connectorInstalled: true },
+      });
+    }
+    if (target.pathname === '/api/account/login') {
+      webSignedIn = true;
+      return void respond({ account: { signedIn: true, userId: 'u-1', workspaceId: 'A', accountScope: 'scope-web-merge' } });
+    }
+    if (target.pathname === '/api/billing/balance') {
+      return void respond({ workspaceId: 'A', workspaceName: 'Studio A', balanceCents: 0, canRecharge: true, firstTopUp: true, firstRechargeMaxUsd: 3000 });
+    }
+    if (target.pathname === '/api/billing/membership') {
+      const ws = req.headers()['x-opentv-account-scope'] ? 'A' : undefined;
+      void releaseWebMembership.promise.then(() => respond(activeCampaignData(ws))).catch(() => {
+        // fail-open: ignore intercepted request cleanup when the test page closes.
+      });
+      return;
+    }
+    if (target.pathname === '/api/billing/recharge' && req.method() === 'POST') {
+      webRecharges.push(JSON.parse(req.postData()!));
+      return void respond({
+        mode: 'direct',
+        operationId: '11111111-2222-4333-8444-555555555601',
+        checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_merge_web',
+      });
+    }
+    void req.continue();
+  });
+  await webPage.goto(url + '/pricing?lang=en', { waitUntil: 'domcontentloaded' });
+  await webPage.waitForSelector('.tv-packs article:nth-child(2) .tv-pay:not(:disabled)');
+  await webPage.click('.tv-packs article:nth-child(2) .tv-pay');
+  await webPage.waitForSelector('[data-testid="pricing-resume-banner"]');
+  releaseWebMembership.resolve();
+  await webPage.waitForSelector('.tm-switch');
+  assert.ok(await webPage.$('[data-testid="pricing-resume-banner"]'), 'Active campaign arriving after sign-in must not unmount the resume banner');
+  assert.equal(await webPage.$('.tm-grid'), null);
+  await webPage.evaluate(() => {
+    const log = document.documentElement.dataset;
+    window.open = (href) => ({
+      document: document.implementation.createHTMLDocument(),
+      location: { href, replace(link: string) { log.popup = link; } },
+      close() { log.popup = 'closed'; },
+    } as unknown as Window);
+  });
+  await webPage.click('[data-testid="pricing-resume-banner"] button');
+  await webPage.waitForFunction(() => document.documentElement.dataset.popup === 'https://checkout.stripe.com/c/pay/cs_merge_web');
+  assert.equal(webRecharges.length, 1);
+
+  // 2. Desktop mode: slow membership load + signed-out top-up -> auto-resume hits 409 offer_changed -> inline error stays on wallet tab.
+  const desktopPage = await browser.newPage();
+  desktopPage.setDefaultTimeout(8000);
+  await desktopPage.setRequestInterception(true);
+  let desktopSignedIn = false;
+  const releaseDesktopMembership = Promise.withResolvers<void>();
+  t.after(() => releaseDesktopMembership.resolve());
+  desktopPage.on('request', req => {
+    const target = new URL(req.url());
+    const respond = (data: unknown, status = 200) =>
+      req.respond({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (target.origin !== url && target.protocol !== 'data:') return void req.abort();
+    if (target.pathname === '/api/pricing/go') return void respond([]);
+    if (target.pathname === '/api/models') return void respond({ models: [] });
+    if (target.pathname === '/api/account/status') {
+      return void respond({
+        account: desktopSignedIn
+          ? { signedIn: true, userId: 'u-2', workspaceId: 'A', accountScope: 'scope-desk-merge' }
+          : { signedIn: false, connectorInstalled: true },
+      });
+    }
+    if (target.pathname === '/api/account/login') {
+      desktopSignedIn = true;
+      return void respond({ account: { signedIn: true, userId: 'u-2', workspaceId: 'A', accountScope: 'scope-desk-merge' } });
+    }
+    if (target.pathname === '/api/billing/balance') {
+      return void respond({ workspaceId: 'A', workspaceName: 'Studio A', balanceCents: 0, canRecharge: true, firstTopUp: true, firstRechargeMaxUsd: 3000 });
+    }
+    if (target.pathname === '/api/billing/membership') {
+      const ws = req.headers()['x-opentv-account-scope'] ? 'A' : undefined;
+      void releaseDesktopMembership.promise.then(() => respond(activeCampaignData(ws))).catch(() => {
+        // fail-open: ignore intercepted request cleanup when the test page closes.
+      });
+      return;
+    }
+    if (target.pathname === '/api/billing/recharge' && req.method() === 'POST') {
+      return void respond({ error: 'offer_changed', actualBonusCents: 0 }, 409);
+    }
+    void req.continue();
+  });
+  await desktopPage.evaluateOnNewDocument(() => {
+    Object.assign(window, { __OPENTV_DESKTOP__: { platform: 'darwin', openExternal: async () => ({ ok: true }) } });
+  });
+  await desktopPage.goto(url + '/pricing?lang=en', { waitUntil: 'domcontentloaded' });
+  await desktopPage.waitForSelector('.tv-packs article:nth-child(2) .tv-pay:not(:disabled)');
+  await desktopPage.click('.tv-packs article:nth-child(2) .tv-pay');
+  releaseDesktopMembership.resolve();
+  await desktopPage.waitForSelector('.tm-switch');
+  await desktopPage.waitForSelector('.tv-packs article:nth-child(2) .tv-checkout-error');
+  assert.equal(await desktopPage.$('.tm-grid'), null);
+
+  // 3. Plans tab sidebar login must not yank the user to the wallet tab, and switching from wallet to plans during login clears pendingRecharge.
+  const switchPage = await browser.newPage();
+  switchPage.setDefaultTimeout(8000);
+  await switchPage.setRequestInterception(true);
+  let switchSignedIn = false;
+  let loginGate = Promise.withResolvers<void>();
+  let loginStarted = Promise.withResolvers<void>();
+  t.after(() => loginGate.resolve());
+  let switchRecharges = 0;
+  switchPage.on('request', req => {
+    const target = new URL(req.url());
+    const respond = (data: unknown, status = 200) =>
+      req.respond({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (target.origin !== url && target.protocol !== 'data:') return void req.abort();
+    if (target.pathname === '/api/pricing/go') return void respond([]);
+    if (target.pathname === '/api/models') return void respond({ models: [] });
+    if (target.pathname === '/api/account/status') {
+      return void respond({
+        account: switchSignedIn
+          ? { signedIn: true, userId: 'u-3', workspaceId: 'A', accountScope: 'scope-switch-merge' }
+          : { signedIn: false, connectorInstalled: true },
+      });
+    }
+    if (target.pathname === '/api/account/login') {
+      loginStarted.resolve();
+      void loginGate.promise.then(() => {
+        switchSignedIn = true;
+        return respond({ account: { signedIn: true, userId: 'u-3', workspaceId: 'A', accountScope: 'scope-switch-merge' } });
+      }).catch(() => {
+        // fail-open: ignore intercepted request cleanup when the test page closes.
+      });
+      return;
+    }
+    if (target.pathname === '/api/billing/balance') {
+      return void respond({ workspaceId: 'A', workspaceName: 'Studio A', balanceCents: 0, canRecharge: true });
+    }
+    if (target.pathname === '/api/billing/membership') {
+      const ws = req.headers()['x-opentv-account-scope'] ? 'A' : undefined;
+      return void respond(activeCampaignData(ws));
+    }
+    if (target.pathname === '/api/billing/recharge' && req.method() === 'POST') {
+      switchRecharges += 1;
+      return void respond({
+        mode: 'direct',
+        operationId: '11111111-2222-4333-8444-555555555602',
+        checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_should_not_open',
+      });
+    }
+    void req.continue();
+  });
+  await switchPage.evaluateOnNewDocument(() => {
+    Object.assign(window, { __OPENTV_DESKTOP__: {
+      platform: 'darwin',
+      openExternal: async (link: string) => {
+        document.documentElement.dataset.opened = link;
+        return { ok: true };
+      },
+    } });
+  });
+  await switchPage.goto(url + '/pricing?lang=en', { waitUntil: 'domcontentloaded' });
+  await switchPage.waitForSelector('.tm-grid');
+  await switchPage.waitForSelector('[data-testid="sidebar-quick-signin-btn"]');
+  await switchPage.click('[data-testid="sidebar-quick-signin-btn"]');
+  await loginStarted.promise;
+  assert.ok(await switchPage.$('.tm-grid'), 'Sidebar login from plans tab must stay on plans tab');
+  assert.equal(await switchPage.$('.tv-packs'), null);
+  loginGate.resolve();
+  await switchPage.waitForSelector('[data-testid="sidebar-quick-signin-btn"]', { hidden: true });
+  await switchPage.waitForSelector('.tm-grid');
+  assert.equal(await switchPage.$('.tv-packs'), null);
+
+  // Now test switching to plans while signed-out top-up login is in flight clears pendingRecharge.
+  switchSignedIn = false;
+  loginGate = Promise.withResolvers<void>();
+  loginStarted = Promise.withResolvers<void>();
+  await switchPage.reload({ waitUntil: 'domcontentloaded' });
+  await switchPage.waitForSelector('.tm-grid');
+  await switchPage.locator('.tm-switch [role="tab"]:last-of-type').click();
+  await switchPage.waitForSelector('.tv-packs article:nth-child(2) .tv-pay:not(:disabled)');
+  await switchPage.click('.tv-packs article:nth-child(2) .tv-pay');
+  await loginStarted.promise;
+  await switchPage.locator('.tm-switch [role="tab"]:first-of-type').click();
+  await switchPage.waitForSelector('.tm-grid');
+  const postLoginBalance = switchPage.waitForResponse(res => new URL(res.url()).pathname === '/api/billing/balance' && res.status() === 200);
+  loginGate.resolve();
+  await Promise.all([
+    switchPage.waitForSelector('[data-testid="sidebar-quick-signin-btn"]', { hidden: true }),
+    postLoginBalance,
+  ]);
+  await switchPage.waitForSelector('.tm-grid');
+  assert.equal(await switchPage.$('.tv-packs'), null, 'User who switched to plans during login stays on plans');
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(switchRecharges, 0, 'Switching to plans during login must clear pendingRecharge');
+  assert.equal(await switchPage.evaluate(() => document.documentElement.dataset.opened), undefined);
+});

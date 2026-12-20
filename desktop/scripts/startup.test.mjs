@@ -1,3 +1,4 @@
+import './sidecar-failure.test.mjs';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { execFile } from 'node:child_process';
@@ -342,9 +343,9 @@ test('lazy remake keeps the guarded multipart routes visible before loading', as
     body.set('unknownField', 'invalid');
     return server.app.request('/api/remake/' + route, { method: 'POST', headers, body });
   };
-  assert.equal((await send('sessions', { origin: 'https://other.example' })).status, 403);
+  assert.equal((await send('adapt/analyze', { origin: 'https://other.example' })).status, 403);
   assert.equal((await send('cast/generate')).status, 415);
-  assert.equal((await send('sessions')).status, 400);
+  assert.equal((await send('adapt/analyze')).status, 400);
 });
 
 test('bundled BYOK transport loads Undici and streams text through a real CONNECT tunnel', async t => {

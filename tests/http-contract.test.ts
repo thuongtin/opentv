@@ -27,7 +27,7 @@ test('local HTTP methods and paths', async t => {
   const { app, store, providers } = await fixture(t);
   // Snapshot both lazy routers in full, including every method behind the wildcard mounts.
   const voice = new Hono().route(standaloneApiPrefix + '/voice-companion', voiceCompanionRoutes(providers));
-  const remake = await lazyRemake({ store, providers }, error => { throw error; })();
+  const remake = await lazyRemake({ store, providers })();
   const routes = (router: typeof app) => [...new Set(router.routes
     .filter(({ path }) => path !== '/*')
     .map(({ method, path }) => method + ' ' + path))].sort();
@@ -72,7 +72,7 @@ for (const prefix of ['/api', '/api/opentv']) {
     }
 
     if (prefix === '/api') {
-      await json('/remake/sessions', z.object({ sessions: z.tuple([]) }));
+      await json('/remake/adapt/sessions', z.object({ sessions: z.tuple([]) }));
       // Reject invalid requests locally, before wallet access or a model download.
       await json('/billing/recharge', z.object({ error: z.literal('invalid_selection') }), 400, 'POST', {});
       await json('/voice-companion/local-models/download', z.object({
