@@ -1,3 +1,4 @@
+import { pickCopy } from './vi/runtime.ts';
 import type { Locale } from './locale.ts';
 
 const messages = {
@@ -96,5 +97,5 @@ const messages = {
 } as const;
 
 export function getInteractiveShareCopy(locale: Locale) {
-  return locale === 'en-US' ? messages['en-US'] : messages['zh-CN'];
+  return pickCopy(locale, messages['zh-CN'], messages['en-US'], false);
 }

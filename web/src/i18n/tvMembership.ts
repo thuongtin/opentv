@@ -1,3 +1,4 @@
+import { viTree } from './vi/runtime.ts';
 const en = {
   text: 'Text', image: 'Image', video: 'Video', audio: 'Audio',
   plans: 'Membership', wallet: 'Pay as you go', yearly: 'Yearly', monthly: 'Monthly', period: 'Billing cycle',
@@ -44,4 +45,16 @@ const zh = {
   days: (n: number) => n + ' 天', off: (n: number) => (100 - n) / 10 + ' 折', concurrent: (n: number) => '并发 ' + n,
   promo: (percent: number, days: number) => '享 ' + days + ' 天' + (percent === 50 ? '五折' : ' ' + (100 - percent) / 10 + ' 折') + '，适用全部参数',
 };
-export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en };
+const vi = viTree(en, {
+  clips: (n: number) => n.toLocaleString() + ' video',
+  perkCount: (n: number) => n + ' model dùng không giới hạn',
+  more: (n: number) => 'Xem thêm ' + n + ' model dùng không giới hạn',
+  videoClips: (s: number) => 'Video · mỗi clip ' + s + ' giây',
+  saveUpTo: (n: number) => 'Tiết kiệm tới ' + n + '%',
+  save: (n: number) => 'Rẻ hơn giá chính thức ' + n + '%',
+  days: (n: number) => n + ' ngày',
+  off: (n: number) => 'Giảm ' + n + '%',
+  concurrent: (n: number) => 'Đồng thời ' + n,
+  promo: (percent: number, days: number) => 'Giảm ' + percent + '% trong ' + days + ' ngày, áp dụng cho mọi tham số',
+});
+export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en, 'vi-VN': vi };

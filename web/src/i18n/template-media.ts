@@ -19,6 +19,16 @@ const messages = {
     large: '模板素材过大，单个文件不能超过 256 MB。',
     download: '模板素材下载或缓存失败，请检查链接、网络和磁盘空间后重试。',
   },
+  'vi-VN': {
+    source: 'Không tìm thấy tài nguyên nguồn.',
+    upload: 'Tệp tải lên bị trống hoặc vượt quá giới hạn 50 MB.',
+    builtIn: 'Không thể xóa mẫu tích hợp.', name: 'Cần nhập tên mẫu.',
+    archive: 'Gói nén này chứa nhiều hơn một thư mục dự án. Hãy nhập từng dự án một.',
+    missing: 'Không tìm thấy mẫu. Hãy làm mới và thử lại.',
+    corrupt: 'Media của mẫu bị hỏng hoặc có định dạng không khớp. Hãy thay media.',
+    large: 'Media của mẫu quá lớn, mỗi tệp không được vượt quá 256 MB.',
+    download: 'Tải xuống hoặc lưu đệm media của mẫu thất bại. Hãy kiểm tra liên kết, mạng và dung lượng đĩa rồi thử lại.',
+  },
   'ja-JP': {
     source: '元の素材ファイルが見つかりません。削除されていないか確認してください。',
     upload: 'アップロードしたファイルが空か、50 MB の上限を超えています。',

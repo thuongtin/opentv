@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { BRAND } from '../shared/brand.ts';
+import { BRAND, forkDefaultNames } from '../shared/brand.ts';
 import { withTraceSampling } from './providers/amr-request.ts';
 import { prepareDesktopEnvironment } from './desktop-tools.ts';
 import { sessionProfile } from './mcp/session.ts';
@@ -702,7 +702,7 @@ export async function createServer(
           aspectRatio: body.aspectRatio,
         })
       : await store.createProject({
-          id: body.id, name: body.name || '未命名创作项目', kind: body.kind,
+          id: body.id, name: body.name || forkDefaultNames.project, kind: body.kind,
           aspectRatio: body.aspectRatio, description: body.description, tags: body.tags,
         });
 

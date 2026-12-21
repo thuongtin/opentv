@@ -10,6 +10,7 @@ import {
   koSeedanceBanner,
   zhSeedanceBanner,
 } from './seedance-banner.ts';
+import { viTree } from './vi/runtime.ts';
 import type { Locale } from './locale.ts';
 export type { Locale } from './locale.ts';
 
@@ -73,7 +74,31 @@ const ko = { ...en,
   mediaPreview: { original: '원본 미리보기', insertHint: '캔버스로 드래그하거나 +를 클릭하여 추가', add: '캔버스에 추가', saved: '저장됨', failed: '파일을 저장하지 못했습니다. 다시 시도해 주세요.' },
   ...koNavigation,
 } };
-const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko };
+// Vietnamese is derived from the English dictionary through the en -> vi catalog,
+// so upstream copy changes only need a catalog entry (see docs/i18n-vi.md).
+const vi = viTree(en, {
+  musePool: musePoolText('vi-VN'),
+  invalidScultaOutput: (format: string) => `Công cụ dựng model đã tạo tệp ${format} không hợp lệ. Chưa lưu gì. Hãy kiểm tra phiên bản công cụ và thử lại.`,
+  emptyScultaOutput: (format: string) => `Tệp ${format} được tạo ra bị trống. Chưa lưu gì. Hãy kiểm tra model và thử lại.`,
+  stageActors: { limit: (count: number) => `Tối đa ${count} diễn viên blocking` },
+  agentStatus: { unread: (count: number) => `${count} chưa đọc` },
+  app: {
+    workspaceRemoved: (name: string) => `Workspace trước đây của bạn không còn khả dụng. Hãy xác nhận “${name}” cho các khoản phí tạo nội dung sau này. Xác nhận là miễn phí.`,
+    verifyBillingWorkspace: (name: string) => `Mở liên kết là miễn phí. Hãy xác nhận “${name}” trước khi thanh toán.`,
+    runOtherBranches: (count: number) => `Thao tác này cũng sẽ chạy ${count} node ở các nhánh khác. Có thể phát sinh thêm phí. Tiếp tục?`,
+  },
+  workspace: {
+    cloudBalanceTooltip: (kind: string, name: string, bal: string, spend: string) => `Số dư đám mây OpenDesign (${kind}: ${name} ${bal}) · Chi tiêu dự án ước tính ${spend}`,
+    projectSpendTooltip: (spend: string) => `Chi tiêu dự án cục bộ ước tính ${spend} (không phải số dư đám mây)`,
+    creditsBreakdown: (plan: string, credits: string) => `Gói ${plan} · Credit ${credits}`,
+    billedToWorkspace: (kind: string, name: string) => `Tính phí vào: ${kind} “${name}”`,
+    switchedWorkspaceToast: (kind: string, name: string, bal: string) => `Đã chuyển sang ${kind}: ${name}${bal}`,
+    regenerateNodes: (count: number) => `Tạo lại ${count} node`,
+    regenerateNodeHint: (reason?: string) => `${reason || 'Đầu vào đã thay đổi'}. Chỉ tạo lại node này.`,
+  },
+  seedanceBanner: { toastFallback: (modelName: string) => `Đã mở một node video (đã chọn ${modelName} cho tới khi 2.6 ra mắt). Hãy chỉnh prompt và tạo.` },
+});
+const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko, 'vi-VN': vi };
 export function getTranslations(locale: Locale): TranslationDict {
   return dictionaries[locale] as unknown as TranslationDict;
 }

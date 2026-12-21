@@ -34,10 +34,10 @@ test('storage, pricing and language labels cover the supported locales', async t
   }
 });
 
-test('the renderer falls back to English for unsupported device languages', t => {
+test('the renderer falls back to the fork default (Vietnamese) for unsupported device languages', t => {
   t.mock.getter(navigator, 'languages', () => ['fr-FR']);
   t.mock.getter(navigator, 'language', () => 'fr-FR');
-  assert.equal(systemLocale(), 'en-US');
+  assert.equal(systemLocale(), 'vi-VN');
 });
 
 test('all web locales resolve every translation key and retain localized navigation', async t => {

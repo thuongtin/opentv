@@ -18,6 +18,14 @@ const text = {
     status: (version: string) => `Version ${version} is ready to install`,
     region: 'App update',
   },
+  'vi-VN': {
+    title: (version: string) => `${BRAND.displayName} ${version} đã sẵn sàng`,
+    body: 'Hãy khởi động lại để hoàn tất cập nhật. Canvas được lưu trước, và bạn sẽ được nhắc chờ nếu đang có tác vụ tạo nội dung hoặc Agent chạy.',
+    restart: 'Khởi động lại để cập nhật',
+    later: 'Để sau',
+    status: (version: string) => `Phiên bản ${version} đã sẵn sàng để cài đặt`,
+    region: 'Cập nhật ứng dụng',
+  },
   'ja-JP': {
     title: (version: string) => `${BRAND.displayName} ${version} の準備ができました`,
     body: '再起動すると更新が完了します。キャンバスは先に保存され、生成やエージェントの実行中は待つよう案内されます。',

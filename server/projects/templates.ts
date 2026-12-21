@@ -1,4 +1,4 @@
-import { BRAND } from '../../shared/brand.ts';
+import { BRAND, forkDefaultNames } from '../../shared/brand.ts';
 import { loadGraphModels, type BlockedNode } from './account-models.ts';
 import type { ProviderService } from '../providers/store.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -766,7 +766,7 @@ export class TemplateStore {
       kind,
       aspectRatio: template.aspectRatio,
       tags: template.tags,
-      initialCanvasName: '画布 1',
+      initialCanvasName: forkDefaultNames.canvas(1),
       initialNodes: nodes,
       initialEdges: edges,
     });

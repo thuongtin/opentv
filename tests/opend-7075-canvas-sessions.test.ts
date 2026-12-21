@@ -1,3 +1,4 @@
+import { forkDefaultNames } from '../shared/brand.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -984,12 +985,13 @@ describe('OPEND-7075: Canvas-Scoped Agent Sessions & Isolation', () => {
       // Switch to 'project' scope -> triggers unfiltered hydration & shows BOTH canvases with canvas name badges!
       await page.click('[data-testid="session-scope-project"]');
       await page.waitForFunction(
-        () => {
+        (canvas1Name: string) => {
           const rows = Array.from(document.querySelectorAll('.otv-session-row'));
           const combined = rows.map((r) => r.textContent || '').join('\n');
-          return rows.length >= 2 && combined.includes('画布 1') && combined.includes('画布 2');
+          return rows.length >= 2 && combined.includes(canvas1Name) && combined.includes('画布 2');
         },
         { timeout: 10_000 },
+        forkDefaultNames.canvas(1),
       );
 
       // Check 3-tab geometry at 368px Agent panel (1440px viewport)

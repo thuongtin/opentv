@@ -101,7 +101,7 @@ import type {
 import type { LinkBilling } from '@shared/link-billing';
 import { pricingPageAreas, type OpenPricingPage } from '../tracking/pricing';
 import { api, ApiError, JobCancelledError, observeJobs, type AgentTurnInput, type HealthResponse, type McpConfigResponse } from '../api/client';
-import { matchLanguage, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
+import { FORK_DEFAULT_LOCALE, matchLanguage, reloadForViSwitch, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
 import { pricingUnavailable, workspaceUnavailable } from '../i18n/pricing';
 import { buildSettingsPath, buildWorkspacePath, homeTabToPath, type HomeTab, type ViewMode } from '../router/paths';
 import { navigateApp } from '../router/navigation';
@@ -464,9 +464,9 @@ function readLanguagePreference(preferences: Preferences): LanguagePreference {
     const param = new URLSearchParams(window.location.search).get('lang');
     const stored = preferences.get(STORAGE_LOCALE);
     if (param === 'system') return 'system';
-    return matchLanguage(param) ?? (stored === 'system' ? 'system' : matchLanguage(stored) ?? 'zh-CN');
+    return matchLanguage(param) ?? (stored === 'system' ? 'system' : matchLanguage(stored) ?? FORK_DEFAULT_LOCALE);
   } catch {
-    return 'zh-CN';
+    return FORK_DEFAULT_LOCALE;
   }
 }
 
@@ -1914,14 +1914,11 @@ function createAppStore(
       return;
     }
     const persist = options?.persist !== false;
+    if (persist) reloadForViSwitch(get().locale, locale); // rebuilds module-level copy
     if (uiPrefsSync) {
       uiPrefsSync.recordWrite('locale', STORAGE_LOCALE, languagePreference, persist);
     } else if (persist) {
-      try {
-        preferences.set(STORAGE_LOCALE, languagePreference);
-      } catch {
-        // ignore
-      }
+      try { preferences.set(STORAGE_LOCALE, languagePreference); } catch { /* ignore */ }
     }
     document.documentElement.lang = locale;
     set({ locale, languagePreference });

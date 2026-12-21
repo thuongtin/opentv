@@ -4,6 +4,7 @@ import { withApiEnvironment } from '../shared/api-environment.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
+import { viInlinePlugin } from './vite-plugin-vi-inline.ts';
 import { defineConfig, normalizePath } from 'vite';
 import { storagePrefix } from './src/store/preferences.ts';
 import { DEFAULT_OPENTV_PORT } from '../shared/ports.ts';
@@ -23,6 +24,7 @@ export default defineConfig({
   define: { ...testEndpointDefine(buildEnv), ...brandViteDefine(buildEnv) },
   base: '/',
   plugins: [
+    viInlinePlugin(),
     react(),
     {
       name: 'opentv:brand',

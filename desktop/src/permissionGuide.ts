@@ -144,15 +144,17 @@ export async function openMacPrivacySettings(
   }
 }
 
-export type GuideLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR';
+export type GuideLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN';
 
 // The renderer passes its UI locale. Keep the old defaults (missing -> Chinese,
 // any other text -> English copy) but never echo the raw value into the page.
 export function normalizeGuideLocale(raw: unknown): GuideLocale {
   if (typeof raw !== 'string' || !raw.trim()) return 'zh-CN';
   const base = raw.trim().toLowerCase().split(/[-_]/)[0];
-  return base === 'zh' ? 'zh-CN' : base === 'ja' ? 'ja-JP' : base === 'ko' ? 'ko-KR' : 'en-US';
+  return base === 'zh' ? 'zh-CN' : base === 'ja' ? 'ja-JP' : base === 'ko' ? 'ko-KR' : base === 'vi' ? 'vi-VN' : 'en-US';
 }
+
+const guideCopyKeys: Record<GuideLocale, 'zh-CN' | 'vi-VN' | 'en-US'> = { 'zh-CN': 'zh-CN', 'vi-VN': 'vi-VN', 'ja-JP': 'en-US', 'ko-KR': 'en-US', 'en-US': 'en-US' };
 
 const normalizePane = (pane: unknown): PermissionPane => (pane === 'screen' ? 'screen' : 'accessibility');
 
@@ -164,8 +166,7 @@ const scriptJson = (value: unknown) => JSON.stringify(value)
 function buildGuideHtml(iconDataUrl: string, rawPane: PermissionPane, rawLocale?: unknown): string {
   const initialPane = normalizePane(rawPane);
   const locale = normalizeGuideLocale(rawLocale);
-  const isZh = locale === 'zh-CN';
-  const copy = permissionGuideStrings[isZh ? 'zh-CN' : 'en-US'];
+  const copy = permissionGuideStrings[guideCopyKeys[locale]];
   const html = `<!DOCTYPE html>
 <html lang="${copy.lang}">
 <head>

@@ -1,7 +1,8 @@
 import { BRAND, DISPLAY_NAMES } from '../../../shared/brand.ts';
-export type SettingsNavLocale = 'zh-CN' | 'en-US';
+import { viTree } from './vi/runtime.ts';
+export type SettingsNavLocale = 'zh-CN' | 'en-US' | 'vi-VN';
 
-export const settingsNav = {
+const settingsNavBase = {
   'zh-CN': {
     searchPlaceholder: '搜索设置...',
     clearSearch: '清除搜索',
@@ -98,7 +99,23 @@ export const settingsNav = {
   },
 } as const;
 
+const { keywords: enKeywords, ...enNav } = settingsNavBase['en-US'].nav;
+export const settingsNav = {
+  ...settingsNavBase,
+  'vi-VN': {
+    ...viTree({ ...settingsNavBase['en-US'], nav: enNav }),
+    nav: { ...viTree(enNav), keywords: enKeywords },
+  },
+} as const;
+
 // Windows uses a custom title bar without a visible native Help menu.
+const settingsNavLocales: Record<string, SettingsNavLocale> = { 'zh-CN': 'zh-CN', 'vi-VN': 'vi-VN' };
+
+/** Maps an app locale to the nav dictionary that serves it (ja/ko share English). */
+export function settingsNavLocaleOf(locale: string): SettingsNavLocale {
+  return settingsNavLocales[locale] ?? 'en-US';
+}
+
 export function settingsNavFor(locale: SettingsNavLocale, windowsUpdates: boolean) {
   const labels = settingsNav[locale];
   if (!windowsUpdates) return labels;
@@ -107,7 +124,7 @@ export function settingsNavFor(locale: SettingsNavLocale, windowsUpdates: boolea
     ...labels,
     nav: {
       ...nav,
-      items: { ...nav.items, about: locale === 'zh-CN' ? '关于与更新' : 'About & Updates' },
+      items: { ...nav.items, about: locale === 'zh-CN' ? '关于与更新' : locale === 'vi-VN' ? 'Giới thiệu và cập nhật' : 'About & Updates' },
       keywords: { ...nav.keywords, about: nav.keywords.about + ' check for updates 检查更新 升级' },
     },
   };

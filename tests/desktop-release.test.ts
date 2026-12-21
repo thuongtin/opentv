@@ -436,6 +436,7 @@ test('candidate workflow supports pre-brand previews but rejects incomplete or b
   writeFileSync(config, '{}');
   assert.notEqual(run(sha).status, 0);
   writeFileSync(join(dir, 'shared/brand.ts'), readFileSync('shared/brand.ts'));
+  writeFileSync(join(dir, 'shared/fork-defaults.ts'), readFileSync('shared/fork-defaults.ts'));
   writeFileSync(config, '{broken');
   assert.notEqual(run(sha).status, 0);
   const flipped = JSON.parse(readFileSync('shared/brand.json', 'utf8'));

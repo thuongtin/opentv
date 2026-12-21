@@ -19,5 +19,11 @@
     "completed": "작업 완료",
     "error": "작업 실패",
     "partial": "워크플로 일부 실패 (노드 {count}개 실패)"
+  },
+  "vi-VN": {
+    "completed": "Tác vụ đã hoàn tất",
+    "error": "Tác vụ thất bại",
+    "partialOne": "Workflow thất bại một phần (1 node lỗi)",
+    "partial": "Workflow thất bại một phần ({count} node lỗi)"
   }
 }

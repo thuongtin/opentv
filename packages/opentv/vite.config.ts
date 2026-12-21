@@ -2,6 +2,7 @@ import { BRAND, BRAND_HOST, BRAND_KEYWORDS, DISPLAY_NAMES, LEGACY_STORAGE_PREFIX
 import { resolve } from 'node:path';
 import { esmExternalRequirePlugin } from 'rolldown/plugins';
 import { defineConfig, loadEnv, normalizePath } from 'vite';
+import { viInlinePlugin } from '../../web/vite-plugin-vi-inline.ts';
 
 const peers = [/^react(?:-dom|-router)?(?:\/|$)/, /^@opendesignai\/(?:shell-sdk|contracts)(?:\/|$)/];
 const storeReact = (id: string, importer?: string) =>
@@ -23,6 +24,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    viInlinePlugin(),
     {
       // Emit only the shared brand values used by the mounted UI. Keeping each export
       // separate lets the bundler drop standalone metadata and desktop-only contracts.
