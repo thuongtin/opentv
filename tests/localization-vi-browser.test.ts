@@ -48,3 +48,25 @@ test('main routes in vi-VN show no English copy that has a Vietnamese translatio
     await fixture.studio.close?.();
   }
 });
+
+test('a bundled interactive film opened in vi-VN shows no untranslated English in the studio chrome', { timeout: 120_000 }, async (t) => {
+  const fixture = await viFixture();
+  if (!fixture) { t.skip('CHROME_PATH or web/dist is missing'); return; }
+  const known = untranslatedEnglish();
+  const browser = await launchBrowser(t, { executablePath: browserTestConfig.executablePath, args: ['--no-sandbox', '--disable-gpu'] }, { pinLocale: null });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(`${fixture.url}/interactive`, { waitUntil: 'networkidle2' });
+    await page.waitForSelector('[data-testid="interactive-template-fork-road"]', { timeout: 15_000 });
+    await page.click('[data-testid="interactive-template-fork-road"]');
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const copy = await collectVisibleCopy(page);
+    const misses = [...new Set(copy)].filter((text) => known.has(text) || ENGLISH_COUNT.test(text));
+    assert.deepEqual(misses, [], `untranslated copy in the interactive studio:\n${misses.join('\n')}`);
+    // Han inside the story script itself is covered by the template overlay, not by this chrome scan.
+  } finally {
+    await browser.close();
+    await fixture.studio.close?.();
+  }
+});
