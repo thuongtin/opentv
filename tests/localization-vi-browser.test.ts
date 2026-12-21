@@ -64,7 +64,8 @@ test('a bundled interactive film opened in vi-VN shows no untranslated English i
     const copy = await collectVisibleCopy(page);
     const misses = [...new Set(copy)].filter((text) => known.has(text) || ENGLISH_COUNT.test(text));
     assert.deepEqual(misses, [], `untranslated copy in the interactive studio:\n${misses.join('\n')}`);
-    // Han inside the story script itself is covered by the template overlay, not by this chrome scan.
+    const script = await page.evaluate(() => document.body.innerText);
+    assert.doesNotMatch(script, /\p{Script=Han}/u, 'the story script of a bundled template must be translated in vi-VN');
   } finally {
     await browser.close();
     await fixture.studio.close?.();

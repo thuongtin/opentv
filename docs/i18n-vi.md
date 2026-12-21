@@ -13,6 +13,7 @@ upstream syncs stay mergeable.
 | Inline `isZh ? '中文' : 'English'` | `web/vite-plugin-vi-inline.ts` (build time, TypeScript AST) rewrites the English side to `__tv("key")` / `__tvf(...)`, looked up in the catalog at runtime. Tables read as `isZh ? a.zh : a.en` are wrapped with `__tx(...)`. |
 | Han-only literals (no English twin) | The same plugin wraps them in `__tv("<Han text>")`; the catalog key is the Han text (`catalog-han.ts`). |
 | Interactive film templates | `web/src/i18n/vi/interactive-templates.ts` is an overlay keyed by template id (bundled in `shared/interactive-templates.json` or delivered by the remote Prism catalog), with Han-keyed maps for category tabs and tags. The hub and studio apply it only in vi-VN; an id without an entry keeps its original text. Add an entry here when the catalog publishes a new template. |
+| Interactive film template scripts | `shared/interactive-template-overlays.json` holds `{ locale: { templateId: { path: text } } }` for every Han string of the 7 bundled templates (cast, variables, node title/dialogue/visual prompt, choice labels, endings, subtitles, events, branch interaction hints). Paths look like `nodes[start].choices[city].label`; `[key]` is an item id or a numeric index. `createStoryFromTemplate(id, { locale })` applies it once, at story creation, so later user edits are never overwritten; ids, links, variables and conditions are never touched. The web `createStory` call sends `currentLocale()` and the server forwards it. `tests/interactive-template-overlay.test.ts` fails when a template gains a Han string without an overlay entry. |
 | Per-locale copy objects | `pickCopy(locale, zh, en)` in `web/src/i18n/vi/runtime.ts`. |
 | Function leaves | Wrapped so the template (`{0}`, `{1}`) is looked up, then filled with the real arguments. |
 | Desktop and server | `desktop/src/i18n.ts` and the `*.json` message files carry a `vi-VN` entry. Default project, canvas and node names come from `forkDefaultNames`. |
@@ -47,7 +48,7 @@ plural suffix placeholder may be dropped. No em dash.
 - The language picker label for Chinese.
 - Prompts and system prompts sent to models (`server/voice-companion.ts`, `server/remake/*`, `server/agents/*`, `shared/agent-utils.ts`, `shared/canvas-quick-spawn.ts`, `shared/material-presets.ts`, `shared/interactive-templates.json`): changing them would change model behaviour.
 - Test fixtures (`tests/`), docs, READMEs, skills and examples.
-- Community case and template data loaded from remote sources (home, featured). Interactive gallery cards are translated through the overlay above; the story script inside a template (dialogue, scene text) stays in the source language.
+- Community case and template data loaded from remote sources (home, featured). Interactive gallery cards are translated through the overlay above; the story script of bundled templates is translated by the script overlay below.
 - Regexes that detect Chinese input.
 
 At runtime the UI scan (headless, `vi-VN`) finds no Han text on the app routes

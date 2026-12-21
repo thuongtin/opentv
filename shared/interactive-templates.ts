@@ -1,4 +1,5 @@
 import templateData from "./interactive-templates.json" with { type: "json" };
+import overlayData from "./interactive-template-overlays.json" with { type: "json" };
 import { storyCopyFor, storyCopyView } from "./interactive-copy-locale.ts";
 import { FORK_DEFAULT_LOCALE } from "./fork-defaults.ts";
 import { autoLayoutStoryNodes, getStoryEdges } from './interactive-engine.ts';
@@ -265,14 +266,49 @@ export const INTERACTIVE_TEMPLATES: InteractiveTemplateMeta[] = definitions.map(
   topology: previewTopology(nodes, layout),
 }));
 
+type OverlayTable = Record<string, Record<string, Record<string, string>>>;
+
+/** Resolve `nodes[start].choices[city].label` style paths: `[key]` is an item id or, when numeric, an index. */
+function setByPath(root: unknown, path: string, value: string): boolean {
+  const steps = [...path.matchAll(/([^.[\]]+)|\[([^\]]+)\]/g)].map(match => match[1] ?? match[2]!);
+  let node = root as Record<string, unknown> | undefined;
+  for (const [position, step] of steps.entries()) {
+    if (!node || typeof node !== 'object') return false;
+    const last = position === steps.length - 1;
+    if (Array.isArray(node)) {
+      const item = /^\d+$/.test(step) ? node[Number(step)] : node.find(entry => entry?.id === step);
+      if (item === undefined) return false;
+      if (last) return false;
+      node = item as Record<string, unknown>;
+      continue;
+    }
+    if (last) { if (typeof node[step] !== 'string') return false; node[step] = value; return true; }
+    node = node[step] as Record<string, unknown> | undefined;
+  }
+  return false;
+}
+
+/** Overlay a language onto cloned template content by node, choice and variable id; ids and conditions never change. */
+export function applyTemplateOverlay(content: object, templateId: string, locale: string | undefined): void {
+  const entries = (overlayData as OverlayTable)[locale ?? '']?.[templateId];
+  if (!entries) return;
+  const nodes = (content as { nodes?: Array<{ dialogue: string; summary?: string }> }).nodes ?? [];
+  const mirrored = nodes.filter(node => node.summary === node.dialogue);
+  for (const [path, text] of Object.entries(entries)) setByPath(content, path, text);
+  // A node summary starts as a copy of its dialogue, so it follows the translated dialogue.
+  for (const node of mirrored) node.summary = node.dialogue;
+}
+
 export function createStoryFromTemplate(templateId: string, opts: StoryOptions): InteractiveStoryDocument {
   const template = definitions.find(item => item.meta.id === templateId);
   if (!template) throw new Error(`${storyCopyView.unknownTemplate} ${templateId}`);
   const { nodes, variables, cast, production } = structuredClone(template);
+  const meta = structuredClone(template.meta);
+  applyTemplateOverlay({ meta, nodes, variables, cast }, templateId, opts.locale);
   const startNodeId = nodes[0].id;
   return {
-    ...createBlankStory({ ...opts, title: opts.title ?? template.meta.title, aspectRatio: template.meta.aspectRatio }),
-    sourceKind: 'template', templateId, description: template.meta.description, coverUrl: nodes[0].media.url,
+    ...createBlankStory({ ...opts, title: opts.title ?? meta.title, aspectRatio: meta.aspectRatio }),
+    sourceKind: 'template', templateId, description: meta.description, coverUrl: nodes[0].media.url,
     startNodeId, nodes: autoLayoutStoryNodes(nodes, startNodeId),
     defaultBranchMode: templateId === 'midnight-station' ? 'character_walk' : 'drama_buttons',
     variables, cast, production,

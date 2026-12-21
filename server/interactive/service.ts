@@ -145,7 +145,7 @@ export const storySchema = z.object({
 export const createSchema = z.object({
   mode: z.enum(['template', 'blank', 'script']), templateId: id.optional(), title,
   aspectRatio: aspectRatio.optional(), scriptText: z.string().trim().min(1).optional(), sourceCanvasId: id.optional(),
-  renderVideos: z.boolean().optional(),
+  renderVideos: z.boolean().optional(), locale: z.string().max(16).optional(),
 });
 export const importSchema = z.object({ canvasId: id.optional(), title, aspectRatio: aspectRatio.optional() });
 export const importManifestSchema = z.object({
@@ -487,8 +487,8 @@ export class InteractiveStoryService {
   }
 
   async createStory(projectId: string, input: z.infer<typeof createSchema>, signal?: AbortSignal) {
-    const { mode, title, templateId, scriptText, sourceCanvasId, aspectRatio, renderVideos } = createSchema.parse(input);
-    const options = { projectId, title, sourceCanvasId, aspectRatio, storyId: `story-${randomUUID()}` };
+    const { mode, title, templateId, scriptText, sourceCanvasId, aspectRatio, renderVideos, locale } = createSchema.parse(input);
+    const options = { projectId, title, sourceCanvasId, aspectRatio, locale, storyId: `story-${randomUUID()}` };
     if (mode === 'template' && templateId && this.templateStore) {
       const cmsTemplate = await this.templateStore.getInteractiveTemplate(templateId).catch(() => {
         // fail-open: fall back to built-in interactive templates if CMS lookup fails.
