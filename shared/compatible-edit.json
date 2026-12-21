@@ -8,5 +8,10 @@
     "unconfirmed": "Reference image editing is unconfirmed for this model. Check the editing protocol in Settings.",
     "missing_endpoint": "This provider has no available endpoint for this task.",
     "editing_unsupported": "This model does not support reference image editing."
+  },
+  "vi-VN": {
+    "unconfirmed": "Chưa xác nhận model này hỗ trợ chỉnh sửa ảnh tham chiếu. Hãy kiểm tra giao thức chỉnh sửa trong Cài đặt.",
+    "missing_endpoint": "Nhà cung cấp này không có endpoint khả dụng cho tác vụ này.",
+    "editing_unsupported": "Model này không hỗ trợ chỉnh sửa ảnh tham chiếu."
   }
 }

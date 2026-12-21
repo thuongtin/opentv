@@ -173,6 +173,7 @@ const vi = viTree(en, {
   app: {
     workspaceRemoved: (name: string) => `Workspace trước đây của bạn không còn khả dụng. Hãy xác nhận “${name}” cho các khoản phí tạo nội dung sau này. Xác nhận là miễn phí.`,
     verifyBillingWorkspace: (name: string) => `Mở liên kết là miễn phí. Hãy xác nhận “${name}” trước khi thanh toán.`,
+    reviewAspectRatio: (ratios: string[]) => `Hãy quay lại canvas và đặt tỷ lệ khung hình thành ${ratios.join(' hoặc ')}.`,
     runOtherBranches: (count: number) => `Thao tác này cũng sẽ chạy ${count} node ở các nhánh khác. Có thể phát sinh thêm phí. Tiếp tục?`,
   },
   workspace: {

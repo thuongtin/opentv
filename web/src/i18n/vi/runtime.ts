@@ -98,7 +98,8 @@ function mapLeaves(node: unknown, track = true): unknown {
  * template, look it up in the catalog, and fill the real arguments in. Falls back to the original.
  */
 function wrapTemplateFunction(fn: (...args: unknown[]) => unknown, track: boolean) {
-  return (...args: unknown[]) => {
+  // Keep the declared arity so key checks (and callers that read `length`) see the same signature.
+  return Object.defineProperty((...args: unknown[]) => {
     let template: unknown;
     try {
       template = fn(...args.map((_, index) => `{${index}}`));
@@ -111,7 +112,7 @@ function wrapTemplateFunction(fn: (...args: unknown[]) => unknown, track: boolea
     if (hit !== undefined) return fillPlaceholders(hit, args);
     if (track && /[A-Za-z]/.test(template)) unmappedLeaves.add(template);
     return fn(...args);
-  };
+  }, 'length', { value: fn.length });
 }
 
 function mergeDeep(base: unknown, extra: unknown): unknown {

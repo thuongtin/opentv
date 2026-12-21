@@ -6,6 +6,7 @@ const summary: Record<Locale, (failed: string, skipped: string) => string> = {
     `${failed} ${failed === '1' ? 'node' : 'nodes'} failed. ${skipped} dependent ${skipped === '1' ? 'node' : 'nodes'} skipped. Retry `,
   'ja-JP': (failed, skipped) => `${failed} 個のノードが失敗し、依存する ${skipped} 個のノードをスキップしました。再試行してください：`,
   'ko-KR': (failed, skipped) => `노드 ${failed}개가 실패하여 종속 노드 ${skipped}개를 건너뛰었습니다. 다시 시도하세요: `,
+  'vi-VN': (failed, skipped) => `${failed} node thất bại, bỏ qua ${skipped} node phụ thuộc. Hãy thử lại `,
 };
 
 // Persisted workflow failures have a server-generated prefix followed by a user-defined node label.

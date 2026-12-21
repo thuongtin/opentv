@@ -911,9 +911,7 @@ export function SettingsCenter() {
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
                   <div className="otv-sc-row-label">{tv('Streamable HTTP Endpoint')}</div>
-                  <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>
-                    {mcpConfig?.endpoint}
-                  </div>
+                  <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>{mcpConfig?.endpoint}</div>
                   <div className="otv-sc-row-desc">{t.plugins.privateConfig} {t.plugins.httpSession}</div>
                 </div>
                 <Button type="button" variant="secondary" size="sm"

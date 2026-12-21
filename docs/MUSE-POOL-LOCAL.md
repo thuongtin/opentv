@@ -251,6 +251,7 @@ Record each sync here so the next one knows where to start
 | --- | --- | --- | --- |
 | 2026-12 | `a39c4275` | after v0.1.4 | initial rebase of muse-pool onto upstream |
 | 2026-12-21 | `d4b860be` | v0.1.7 (+ fixes after it) | 43 commits; conflicts in `store.ts`, `local-video.ts`, `local-video-models.ts` |
+| 2026-12-22 | `03852f2c` | v0.1.9 (+ fixes after it) | 44 commits; real merge commit, 12 conflicts (providers, i18n, error copy) |
 
 ### Lessons learned
 
@@ -272,6 +273,14 @@ Record each sync here so the next one knows where to start
   `local-video-models.ts`. Upstream also defaults an empty local `baseUrl` to
   the H3 URL; `localMediaBaseUrl()` skips that for muse-pool so it keeps its
   own gateway default.
+- 2026-12-22 (v0.1.9): the previous sync was squash-merged, so `git merge`
+  picked the old merge base `a39c4275` and reported 54 conflicts. Instead run
+  `git merge-recursive <last synced upstream head> -- HEAD upstream/main`,
+  then write `MERGE_HEAD`/`MERGE_MSG` and commit, so the result is a real
+  two-parent merge. Sync PRs are squash-merged into `main`, so repeat this
+  with the head from the sync log as the base every time.
+- Upstream v0.1.9 added `beforeDispatch` and `preflightLocalImage` to local
+  image jobs too; the muse-pool image branch runs after `beforeDispatch`.
 - `npm run verify` blocks any growth of oversized files such as `store.ts`
   and `local-video.ts`. Put new muse-pool glue in a smaller module instead.
 

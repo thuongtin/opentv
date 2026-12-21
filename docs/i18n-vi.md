@@ -80,3 +80,10 @@ Files upstream also edits and that carry fork changes: `web/src/store/useAppStor
 `web/src/store/uiPreferencesSync.ts`, `web/index.html`, `web/src/i18n/*.ts`,
 `web/vite.config.ts`, `packages/opentv/vite.config.ts`, `server/projects/*`,
 `server/index.ts`, `desktop/src/i18n.ts`. Re-run the two commands above after a merge.
+
+After a merge, new dictionary leaves from upstream go into a dated catalog file
+(for example `catalog-upstream-0-1-9.ts`). `tests/localization-vi-dictionary.test.ts`
+compares every English leaf with its vi-VN value and fails on untranslated ones
+(allowlist for brand and protocol names). New `shared/*.json` copy files need a
+`vi-VN` entry; `catalog-shared-copy.ts` reads nested groups. New `shared/` or
+`web/src/i18n/` files with inline copy go into `LIMITED_INLINE_FILES`.

@@ -226,7 +226,7 @@ export function findTableReads(code: string, fileName = 'file.tsx'): ts.Expressi
  * `shared/` and `web/src/i18n/` modules that build user-facing copy in code (not dictionaries). Only their locale conditionals are rewritten: model prompts
  * and stored names in other shared files must keep their wording, and Han-only literals there are not display text.
  */
-export const LIMITED_INLINE_FILES = /\/shared\/(agent-utils|agent-action|media-limit|provider-errors|canvas-ports)\.ts$|\/web\/src\/i18n\/(local-h3|video-orders)\.ts$/;
+export const LIMITED_INLINE_FILES = /\/shared\/(agent-utils|agent-action|media-limit|provider-errors|canvas-ports)\.ts$|\/web\/src\/i18n\/(local-h3|video-orders|generation-modes|provider-failures)\.ts$/;
 
 export function isLimitedInlineFile(fileName: string): boolean {
   return LIMITED_INLINE_FILES.test(fileName.replace(/\\/g, '/'));
