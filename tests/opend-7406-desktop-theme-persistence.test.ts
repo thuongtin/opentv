@@ -273,23 +273,25 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
     bootstrapDocument({});
     assert.equal(initial(), 'vi-VN'); // fork default
     t.after(bindHost(createStandaloneHost({ __OPENTV_DESKTOP__: { platform: 'linux' } })));
-    assert.equal(initial({ locale: 'zh-CN' }), 'zh-CN');
+    // Hidden upstream locales migrate to the fork default; en-US is kept.
+    assert.equal(initial({ locale: 'zh-CN' }), 'vi-VN');
     bootstrapDocument({ locale: 'ja-JP' }, { locale: 'explicit' });
-    assert.equal(initial(), 'ja-JP');
+    assert.equal(initial(), 'vi-VN');
     bootstrapDocument({ locale: 'en-US' }, { locale: 'migrated' });
-    assert.equal(initial({ locale: 'ko-KR' }), 'ko-KR');
+    assert.equal(initial({ locale: 'ko-KR' }), 'vi-VN');
+    assert.equal(initial({ locale: 'en-US' }), 'en-US');
   });
 
   for (const [name, startupLocale, previous, expected] of [
-    ['old config without locale keeps Chinese', 'zh-CN', {}, 'zh-CN'],
-    ['clean English launch saves English', 'en-US', {}, 'en-US'],
-    ['clean Chinese launch saves Chinese', 'zh-CN', {}, 'zh-CN'],
-    ['resumed launch keeps pinned English despite incidental local data', 'en-US', { 'opentv.theme': 'light' }, 'en-US'],
+    ['old config without locale uses the fork default', 'zh-CN', {}, 'vi-VN'],
+    ['clean launch ignores the desktop startup locale and saves the fork default', 'en-US', {}, 'vi-VN'],
+    ['clean Chinese launch saves the fork default', 'zh-CN', {}, 'vi-VN'],
+    ['resumed launch uses the fork default despite incidental local data', 'en-US', { 'opentv.theme': 'light' }, 'vi-VN'],
     ['unrelated old local data falls back to the fork default', 'en-US', { 'opentv.homeDrafts': '[]' }, 'vi-VN'],
     ['pre-7406 explicit English beats the upgrade fallback', 'zh-CN', { 'opentv.locale': 'en-US' }, 'en-US'],
-    ['a legacy prefix preserves a manual Japanese choice', 'zh-CN', { 'opendesign-tv_locale': 'ja' }, 'ja-JP'],
-    ['a current local preference wins over the fallback', 'zh-CN', { [storagePrefix + 'locale']: 'ko-KR' }, 'ko-KR'],
-    ['unsupported primary OS language uses native English fallback despite a Chinese secondary', 'en-US', {}, 'en-US'],
+    ['a legacy prefix with a hidden Japanese choice migrates to the fork default', 'zh-CN', { 'opendesign-tv_locale': 'ja' }, 'vi-VN'],
+    ['a current local English preference wins over the fallback', 'zh-CN', { [storagePrefix + 'locale']: 'en-US' }, 'en-US'],
+    ['unsupported primary OS language still uses the fork default', 'zh-CN', {}, 'vi-VN'],
   ] as const) {
     it(name + ' and survives restart on another port', async t => {
       const { createUiPreferencesSync, api, server } = await loadUiPreferencesSync(t);
@@ -378,7 +380,7 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
         get length() { return store.size; },
       });
       const unbind = bindHost(createStandaloneHost({ __OPENTV_DESKTOP__: {
-        platform: 'linux', startupLocale: values.locale ?? 'zh-CN',
+        platform: 'linux', startupLocale: values.locale ?? 'vi-VN',
       } }));
       const persisted: string[] = [];
       const sync = createUiPreferencesSync({
@@ -401,16 +403,16 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
       unbind();
     };
     const temporary = new Map<string, string>();
-    await start(temporary, 'zh-CN');
+    await start(temporary, 'vi-VN');
     await service.updateUserSettings({ theme: 'dark' });
     await start(new Map([['opentv.locale', manual]]), manual, true);
     assert.equal((await service.getBootstrappedUiPreferences()).sources.locale, 'explicit');
     await start(temporary, manual);
-    await start(new Map([['opentv.locale', 'en-US']]), manual);
+    await start(new Map([['opentv.locale', manual === 'en-US' ? 'vi-VN' : 'en-US']]), manual);
   }
 
-  it('preserves a manual legacy choice discovered after upgrade on a temporary port', t => checkLegacyPort(t, 'ja-JP'));
-  it('confirms an unsynced legacy choice matching the inferred default', t => checkLegacyPort(t, 'zh-CN'));
+  it('preserves a manual English choice discovered after upgrade on a temporary port', t => checkLegacyPort(t, 'en-US'));
+  it('confirms an unsynced legacy choice matching the fork default', t => checkLegacyPort(t, 'vi-VN'));
 
   it('does not promote a rediscovered legacy language over a newer manual choice', async t => {
     const { createUiPreferencesSync, api, server } = await loadUiPreferencesSync(t);
@@ -422,7 +424,7 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
     await service.updateUserSettings({ locale: 'zh-CN' }, { uiPreferenceSource: 'initial-locale' });
     const { values, sources } = await service.getBootstrappedUiPreferences();
     bootstrapDocument({ ...values }, sources);
-    const { preferences } = createMemoryPreferences({ locale: 'ja-JP' });
+    const { preferences } = createMemoryPreferences({ locale: 'vi-VN' });
     const original = api.updateSettings;
     t.after(() => { api.updateSettings = original; });
     api.updateSettings = service.updateUserSettings.bind(service);
@@ -437,7 +439,7 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
       signal: new AbortController().signal,
       onPersistedUiPrefs(value: UserSettingsConfig) { if (value.locale) persisted.push(value.locale); },
     });
-    assert.equal(sync.initial.languagePreference, 'ja-JP');
+    assert.equal(sync.initial.languagePreference, 'vi-VN');
     const stale = await service.getUserSettings();
     await service.updateUserSettings({ locale: 'en-US' });
     const applied: string[] = [];
@@ -461,7 +463,7 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
       const writes: unknown[] = [];
       const original = api.updateSettings;
       t.after(() => { api.updateSettings = original; });
-      api.updateSettings = async (patch: unknown) => { writes.push(patch); return { locale: 'ja-JP' }; };
+      api.updateSettings = async (patch: unknown) => { writes.push(patch); return { locale: 'en-US' }; };
       const sync = createUiPreferencesSync({
         preferences,
         storageKeys: {
@@ -474,13 +476,13 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
       });
       assert.equal(preferences.get('locale'), null);
       const applied: string[] = [];
-      sync.reconcileSettings(phase === 'settings load' ? { locale: 'ja-JP' } : {}, {
+      sync.reconcileSettings(phase === 'settings load' ? { locale: 'en-US' } : {}, {
         applyPatch() {}, applyTheme: assert.fail, applyLocale(value: string) { applied.push(value); },
       });
-      await waitForCondition(() => applied.includes('ja-JP'), 'expected the concurrent choice to win');
-      assert.equal(preferences.get('locale'), 'ja-JP');
-      assert.equal(JSON.parse(preferences.get(UI_PREFERENCES_SYNCED_STORAGE_KEY)!).locale, 'ja-JP');
-      assert.deepEqual(writes, phase === 'settings load' ? [] : [{ locale: 'en-US' }]);
+      await waitForCondition(() => applied.includes('en-US'), 'expected the concurrent choice to win');
+      assert.equal(preferences.get('locale'), 'en-US');
+      assert.equal(JSON.parse(preferences.get(UI_PREFERENCES_SYNCED_STORAGE_KEY)!).locale, 'en-US');
+      assert.deepEqual(writes, phase === 'settings load' ? [] : [{ locale: 'vi-VN' }]);
     });
   }
 
@@ -618,7 +620,7 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
       signal: new AbortController().signal,
       onPersistedUiPrefs(value: UserSettingsConfig) { if (value.locale) confirmed.push(value.locale); },
     });
-    assert.equal(sync.initial.languagePreference, 'ja-JP');
+    assert.equal(sync.initial.languagePreference, 'vi-VN');
     sync.reconcileSettings(await service.getUserSettings(), {
       applyPatch() {}, applyTheme: assert.fail, applyLocale() {},
     });
@@ -1111,25 +1113,24 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
 
         // Both the initial preference and subsequent changes reach the desktop preload.
         await page.click('[data-testid="sidebar-user-btn"]');
-        await page.waitForSelector('[data-testid="locale-zh-btn"]', { visible: true });
-        await page.click('[data-testid="locale-zh-btn"]');
-        await page.waitForFunction(() => document.documentElement.dataset.nativeLocale === 'zh-CN');
+        await page.waitForSelector('[data-testid="locale-vi-btn"]', { visible: true });
+        assert.equal(await page.$('[data-testid="locale-zh-btn"]'), null);
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+          page.click('[data-testid="locale-vi-btn"]'),
+        ]);
+        await page.waitForFunction(() => document.documentElement.dataset.nativeLocale === 'vi-VN');
 
-        // The preference stays on System while the resolved language changes.
-        await page.evaluateOnNewDocument(() => {
-          Object.defineProperty(navigator, 'languages', { configurable: true, value: ['en-US'] });
-        });
+        // The OS language never drives the locale in this fork: system resolves to vi-VN.
         await page.goto(new URL('?lang=system', sLegacy2.url).href, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('[data-testid="home-view"]', { visible: true });
-        // The fork treats an English system as the Vietnamese default (see systemLocale).
         for (const language of ['zh-CN', 'en-US']) {
-          const expected = language === 'en-US' ? 'vi-VN' : language;
           await page.evaluate((next) => {
             Object.defineProperty(navigator, 'languages', { configurable: true, value: [next] });
             window.dispatchEvent(new Event('languagechange'));
           }, language);
-          await page.waitForFunction((lang) => document.documentElement.dataset.nativeLocale === lang, {}, expected);
-          assert.equal(await page.evaluate(() => document.documentElement.lang), expected);
+          assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi-VN');
+          assert.equal(await page.evaluate(() => document.documentElement.dataset.nativeLocale), 'vi-VN');
         }
       } finally {
         await ctxLegacy2.close();

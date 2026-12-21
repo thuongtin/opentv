@@ -101,7 +101,7 @@ import type {
 import type { LinkBilling } from '@shared/link-billing';
 import { pricingPageAreas, type OpenPricingPage } from '../tracking/pricing';
 import { api, ApiError, JobCancelledError, observeJobs, type AgentTurnInput, type HealthResponse, type McpConfigResponse } from '../api/client';
-import { FORK_DEFAULT_LOCALE, matchLanguage, reloadForViSwitch, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
+import { FORK_DEFAULT_LOCALE, matchLanguage, normalizeForkLocale, reloadForViSwitch, type LanguagePreference, type Locale } from '../i18n/locale';
 import { pricingUnavailable, workspaceUnavailable } from '../i18n/pricing';
 import { buildSettingsPath, buildWorkspacePath, homeTabToPath, type HomeTab, type ViewMode } from '../router/paths';
 import { navigateApp } from '../router/navigation';
@@ -459,12 +459,11 @@ function readStoredTheme(preferences: Preferences): ThemeMode {
   return 'dark';
 }
 
-function readLanguagePreference(preferences: Preferences): LanguagePreference {
+function readLanguagePreference(preferences: Preferences): Locale {
   try {
     const param = new URLSearchParams(window.location.search).get('lang');
-    const stored = preferences.get(STORAGE_LOCALE);
-    if (param === 'system') return 'system';
-    return matchLanguage(param) ?? (stored === 'system' ? 'system' : matchLanguage(stored) ?? FORK_DEFAULT_LOCALE);
+    // An explicit ?lang= URL override may select any bundled locale (tests, debugging); it is never saved.
+    return matchLanguage(param) ?? normalizeForkLocale(preferences.get(STORAGE_LOCALE));
   } catch {
     return FORK_DEFAULT_LOCALE;
   }
@@ -1173,7 +1172,7 @@ function accountUpdate(state: AppState, accountStatus: AccountStatus) {
 }
 
 function productLocale(locale: string): Locale {
-  return matchLanguage(locale) ?? 'en-US';
+  return normalizeForkLocale(locale);
 }
 
 // OpenTV has a single active router. Give each mount fresh actions so late API
@@ -1695,7 +1694,7 @@ function createAppStore(
   preferences,
   uiEvents: host ? new EventTarget() : window,
   theme: uiPrefsSync ? uiPrefsSync.initial.theme : readStoredTheme(preferences),
-  locale: initialLanguage === 'system' ? systemLocale() : initialLanguage,
+  locale: initialLanguage === 'system' ? FORK_DEFAULT_LOCALE : initialLanguage,
   languagePreference: initialLanguage,
   bootstrapped: false,
   projectsLoaded: false,
@@ -1907,8 +1906,9 @@ function createAppStore(
     get().setTheme(resolved === 'dark' ? 'light' : 'dark');
   },
 
-  setLocale: (languagePreference, options) => {
-    const locale = languagePreference === 'system' ? systemLocale() : languagePreference;
+  setLocale: (requestedPreference, options) => {
+    const languagePreference = normalizeForkLocale(requestedPreference);
+    const locale = languagePreference;
     if (host) {
       host.setLocale(locale);
       return;

@@ -184,9 +184,13 @@ test('Pricing opens direct Stripe Checkout through the real sidecar, polls statu
   assert.equal(await fieldValue(), '12');
   assert.match(await page.$eval('#tv-min', el => el.textContent ?? ''), /minimum \$15/);
   assert.ok(await page.$('.tv-custom .tv-pay:disabled'));
-  await page.click('[data-testid="sidebar-user-btn"]');
-  await page.click('[data-testid="locale-zh-btn"]');
+  // The fork picker has no zh option; reload through the ?lang= override and re-enter the amount.
+  await page.goto(url + '/pricing?lang=zh', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelector('.tv-title h1')?.textContent === '充值');
+  await page.focus('#tv-amount');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.type('#tv-amount', '12');
   assert.equal(await fieldValue(), '12');
   assert.equal(await page.$eval('.tv-wallet strong', el => el.textContent), 'API 钱包 · $0.00');
   await page.keyboard.press('Escape');

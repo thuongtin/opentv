@@ -735,6 +735,7 @@ describe('OPEND-7075: Canvas-Scoped Agent Sessions & Isolation', () => {
       await page.evaluateOnNewDocument(() => {
         try {
           localStorage.setItem('opentv.locale', 'zh-CN');
+          const url = new URL(location.href); url.searchParams.set('lang', 'zh-CN'); history.replaceState(null, '', url);
         } catch {
           // ignore
         }

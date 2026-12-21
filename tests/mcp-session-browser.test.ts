@@ -39,7 +39,7 @@ for (const locale of locales) {
         return Response.json(config);
       };
     });
-    await page.goto(url + '/mcp-hub');
+    await page.goto(url + '/mcp-hub?lang=' + locale);
     const note = await page.waitForSelector('.otv-mcp-note', { timeout: 10000 });
     const reason = await note!.evaluate(el => el.textContent);
     assert.equal(reason, getTranslations(locale).plugins.staleSession);

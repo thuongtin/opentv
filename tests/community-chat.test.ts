@@ -34,7 +34,7 @@ test('the community entry follows the UI language in the top bar, help and setti
   page.setDefaultTimeout(10_000);
   await page.setViewport({ width: 1280, height: 768 });
 
-  async function switchLanguage(language: 'zh' | 'en') {
+  async function switchLanguage(language: 'vi' | 'en') {
     await page.waitForSelector('[data-testid="sidebar-user-btn"]');
     await page.click('[data-testid="sidebar-user-btn"]');
     const option = '[data-testid="locale-' + language + '-btn"]';
@@ -107,8 +107,8 @@ test('the community entry follows the UI language in the top bar, help and setti
     await page.waitForSelector(popup, { hidden: true });
   }
 
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await switchLanguage('zh');
+  // The fork picker only offers VI and EN; zh stays reachable through the ?lang= URL override.
+  await page.goto(url + '/?lang=zh-CN', { waitUntil: 'domcontentloaded' });
   await checkChat('.otv-row1-right', 'feishu');
   for (const width of [390, 320]) {
     await page.setViewport({ width, height: 844 });
@@ -120,13 +120,9 @@ test('the community entry follows the UI language in the top bar, help and setti
   await page.click('.otv-home-help-fab');
   await checkChat('.otv-modal', 'discord');
 
-  await page.goto(url + '/settings/general', { waitUntil: 'domcontentloaded' });
   for (const [locale, platform] of [['ja-JP', 'discord'], ['ko-KR', 'discord'], ['zh-CN', 'feishu']] as const) {
+    await page.goto(url + '/settings/general?lang=' + locale, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="settings-language-select"]');
-    await page.click('[data-testid="settings-language-select"]');
-    const option = '[data-testid="settings-language-select-option-' + locale + '"]';
-    await page.waitForSelector(option);
-    await page.click(option);
     await page.click('[data-testid="settings-nav-help"]');
     await checkChat('.otv-sc', platform);
     await page.click('[data-testid="settings-nav-general"]');

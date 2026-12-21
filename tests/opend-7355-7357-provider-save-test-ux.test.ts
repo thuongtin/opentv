@@ -345,6 +345,7 @@ describe('OPEND-7355 & OPEND-7357: provider save responsiveness and friendly con
       await page.evaluateOnNewDocument((mode) => {
         localStorage.setItem('opentv:theme', mode);
         localStorage.setItem('opentv:locale', 'zh-CN');
+        const url = new URL(location.href); url.searchParams.set('lang', 'zh-CN'); history.replaceState(null, '', url);
       }, theme);
 
       await page.goto(`${url}/settings/providers?theme=${theme}`, { waitUntil: 'domcontentloaded' });

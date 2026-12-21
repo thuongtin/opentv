@@ -158,6 +158,17 @@ export async function launchBrowser(t: TestContext, options: LaunchOptions, { pi
         // fail-open: storage may be unavailable on opaque origins; the fork default then applies.
         const store = Object.getOwnPropertyDescriptor(window, 'localStorage')?.get?.call(window) as Storage | undefined;
         if (store && !Object.keys(store).some(key => /locale/i.test(key))) store.setItem('opentv.locale', locale);
+        // The fork migrates saved zh/ja/ko to Vietnamese; only the ?lang= URL override keeps them selectable.
+        // Decide just before the app boots so a test hook that stores en-US or vi-VN still wins.
+        const pinUrl = () => {
+          const saved = store ? Object.keys(store).filter(key => /locale/i.test(key)).map(key => store.getItem(key) ?? '') : [];
+          const url = new URL(location.href);
+          if (url.searchParams.has('lang') || saved.some(value => /^(en|vi)/i.test(value))) return;
+          url.searchParams.set('lang', locale);
+          history.replaceState(null, '', url);
+        };
+        if (document.readyState === 'loading') document.addEventListener('readystatechange', pinUrl, { once: true });
+        else pinUrl();
       }, pinLocale);
       const session = await page.createCDPSession();
       await session.send('Network.enable');
@@ -211,4 +222,18 @@ export async function launchBrowser(t: TestContext, options: LaunchOptions, { pi
   t.after(close);
   const context = await createBrowserContext();
   return { newPage: () => context.newPage(), createBrowserContext, close };
+}
+
+/**
+ * Select a UI language on every new document through the `?lang=` override. The fork migrates a saved
+ * zh/ja/ko preference to Vietnamese, so this is the only way for a browser test to reach those locales.
+ * `force` replaces an existing `lang` param; `null` drops it.
+ */
+export async function pinQueryLocale(page: Page, locale: string | null, { force = false } = {}) {
+  await page.evaluateOnNewDocument((value: string | null, replace: boolean) => {
+    const url = new URL(location.href);
+    if (value === null) url.searchParams.delete('lang');
+    else if (replace || !url.searchParams.has('lang')) url.searchParams.set('lang', value);
+    history.replaceState(null, '', url);
+  }, locale, force);
 }

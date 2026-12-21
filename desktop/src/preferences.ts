@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveNativeLocale } from './i18n.ts';
+import { FORK_DEFAULT_LOCALE, normalizeForkLocale } from '../../shared/fork-defaults.ts';
 import type { ApiEnvironment } from '../../shared/api-environment.ts';
 import { resolveOpenTvConfigPath } from '../../server/config-path.ts';
 import { extractConfigUiPreferences, parseUiLocale, type UiLocale, type PersistedUiPreferences, type UiThemeMode } from '../../shared/ui-preferences.ts';
@@ -40,7 +41,7 @@ export function desktopLocaleFallback(profile: string, config: string, apiEnv: A
   const marker = path.join(profile, 'first-locale-' + apiEnv);
   try {
     const pending = parseUiLocale(readFileSync(marker, 'utf8'));
-    if (pending && pending !== 'system') return { locale: pending, resume: true };
+    if (pending && pending !== 'system') return { locale: normalizeForkLocale(pending), resume: true };
   } catch {
     // fail-open: pre-migration profiles have no first-launch marker.
   }
@@ -48,7 +49,7 @@ export function desktopLocaleFallback(profile: string, config: string, apiEnv: A
     existsSync(path.join(profile, 'Partitions', 'opentv-candidate-' + apiEnv, 'Local Storage'));
   // The same window can reload after incidental storage writes but before
   // the first settings PATCH. Its launch arguments must still carry the pin.
-  return { locale: existing ? 'zh-CN' : 'system', resume: !existing } as const;
+  return { locale: FORK_DEFAULT_LOCALE, resume: !existing } as const;
 }
 
 // Electron exposes getLocale only after ready. Pin a fresh choice even if

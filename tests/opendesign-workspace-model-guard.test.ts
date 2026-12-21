@@ -622,7 +622,7 @@ test('OPEND-7358: billing follows the selected role, including shared personal w
   const page = await browser.newPage();
   page.setDefaultTimeout(15_000);
   await page.setViewport({ width: 1440, height: 900 });
-  await page.evaluateOnNewDocument(() => localStorage.setItem('od.opentv.v1.locale', 'zh-CN'));
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('od.opentv.v1.locale', 'zh-CN'); history.replaceState(null, '', '?lang=zh-CN'); });
   await page.goto(url + '/settings/usage');
   const select = '[data-testid="usage-workspace-select"]';
   const notice = '[data-testid="billing-owner-notice"]';
@@ -1010,7 +1010,7 @@ test('OPEND-7222: Magi-2 dock follows duration changes and clears the last quote
         mode: 'text-to-video', prompt: 'waves', aspectRatio: '9:16', resolution: '1080p', durationSec: 4 },
     });
     const page = await browser.newPage();
-    await page.setRequestInterception(true);
+    await page.evaluateOnNewDocument(() => history.replaceState(null, '', '?lang=zh-CN')); await page.setRequestInterception(true);
     page.on('request', request => new URL(request.url()).pathname === '/api/agents'
       ? request.respond({ contentType: 'application/json', body: '{"agents":[]}' })
       : request.continue());
@@ -1572,7 +1572,7 @@ test('OPEND-7191 browser E2E: Plus -> Free -> Reload -> Plus, Free agent reopen,
   });
 
   await page.evaluateOnNewDocument(() => {
-    localStorage.setItem('opentv.locale', 'zh-CN');
+    localStorage.setItem('opentv.locale', 'zh-CN'); history.replaceState(null, '', '?lang=zh-CN');
   });
 
   const capture = async (filename: string) => {

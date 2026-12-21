@@ -17,6 +17,8 @@ test('DSH session failures use the current UI language even for stored mixed mes
     Reflect.deleteProperty(globalThis, 'document');
   });
   const render = (locale: string, code: string, message: string, partialAnswer = false) => {
+    // A ?lang= override is the only way to select a locale the fork picker hides.
+    window.location.search = '?lang=' + locale;
     const mount = initializeStore({ get: (key: string) => key === 'locale' ? locale : null, set() {} });
     try {
       return renderToStaticMarkup(React.createElement(AgentErrorNotice, { error: { code, message }, partialAnswer }));

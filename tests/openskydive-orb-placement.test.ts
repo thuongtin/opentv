@@ -86,6 +86,10 @@ describe('OpenSkydive compact orb default placement', () => {
       const session = await page.createCDPSession();
       const storageId = { securityOrigin: new URL(url).origin, isLocalStorage: true };
       await session.send('DOMStorage.enable');
+      await page.evaluateOnNewDocument(() => {
+        const u = new URL(location.href);
+        if (!u.searchParams.has('lang')) { u.searchParams.set('lang', 'zh-CN'); history.replaceState(null, '', u); }
+      });
       await page.goto(url);
       await session.send('DOMStorage.setDOMStorageItem', { storageId, key: 'opentv.locale', value: 'zh-CN' });
       const savedPosition = async () => {

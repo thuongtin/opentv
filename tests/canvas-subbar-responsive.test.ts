@@ -91,6 +91,7 @@ describe('CanvasSubBar Responsive Layout & Overflow Menu', () => {
       await page.setViewport({ width: 1280, height: 800 });
       await page.evaluateOnNewDocument((language, color) => {
         localStorage.setItem('opentv.locale', language);
+        const url = new URL(location.href); url.searchParams.set('lang', language); history.replaceState(null, '', url);
         localStorage.setItem('opentv.theme', color);
       }, locale, theme);
       await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`, { waitUntil: 'domcontentloaded' });
@@ -175,6 +176,7 @@ describe('CanvasSubBar Responsive Layout & Overflow Menu', () => {
     await page.setViewport({ width: 1440, height: 860, deviceScaleFactor: 1 });
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('opentv.locale', 'zh-CN');
+      const url = new URL(location.href); url.searchParams.set('lang', 'zh-CN'); history.replaceState(null, '', url);
       localStorage.setItem('opentv.theme', 'dark');
     });
 

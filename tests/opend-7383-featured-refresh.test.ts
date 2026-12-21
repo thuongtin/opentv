@@ -357,9 +357,15 @@ describe('OPEND-7383: Featured templates refresh feedback, cache bypass, and err
       await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 });
       await page.evaluateOnNewDocument((nextTheme: string) => {
         window.localStorage.setItem('od.opentv.v1.theme', nextTheme);
-        if (!window.localStorage.getItem('od.opentv.v1.locale')) {
+        const stored = window.localStorage.getItem('od.opentv.v1.locale');
+        if (!stored) {
           window.localStorage.setItem('od.opentv.v1.locale', 'zh-CN');
         }
+        // A saved zh-CN migrates to Vietnamese, so zh needs the ?lang= override; a reload keeps the URL, so drop it for other locales.
+        const url = new URL(location.href);
+        if (!stored || stored === 'zh-CN') url.searchParams.set('lang', 'zh-CN');
+        else url.searchParams.delete('lang');
+        history.replaceState(null, '', url);
       }, theme);
 
       const mountRefreshDone = page.waitForResponse(

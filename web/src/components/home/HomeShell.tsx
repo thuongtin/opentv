@@ -34,6 +34,7 @@ import { homeTabToPath, pathToHomeTab } from '../../router/paths';
 import { showAccountAction, planLabel, showPricing, useAppStore, type HomeTab } from '../../store/useAppStore';
 import { pricingLabels } from '../../i18n/pricing';
 import { useI18n } from '../../store/useI18n';
+import { FORK_LOCALE_SHORT_LABELS, FORK_SELECTABLE_LOCALES } from '../../i18n/locale';
 import { trackUiClick } from '../../tracking/tracert';
 import { canOpenPricingPage, useDisplayedWallet } from '../billing/Billing';
 import { isHostChromeMode } from '../../utils/hostChrome';
@@ -357,30 +358,21 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                   <span>{t.app.language}</span>
                 </span>
                 <div className="otv-locale-segment" role="group" aria-label={t.app.language}>
-                  <Button
-                    type="button"
-                    variant="plain"
-                    className={`otv-locale-segment-btn ${locale === 'zh-CN' ? 'active' : ''}`}
-                    onClick={() => {
-                      trackUiClick('sidebar', 'switch_locale', { option_value: 'zh-CN' });
-                      setLocale('zh-CN');
-                    }}
-                    data-testid="locale-zh-btn"
-                  >
-                    中文
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="plain"
-                    className={`otv-locale-segment-btn ${locale === 'en-US' ? 'active' : ''}`}
-                    onClick={() => {
-                      trackUiClick('sidebar', 'switch_locale', { option_value: 'en-US' });
-                      setLocale('en-US');
-                    }}
-                    data-testid="locale-en-btn"
-                  >
-                    EN
-                  </Button>
+                  {FORK_SELECTABLE_LOCALES.map((option) => (
+                    <Button
+                      key={option}
+                      type="button"
+                      variant="plain"
+                      className={`otv-locale-segment-btn ${locale === option ? 'active' : ''}`}
+                      onClick={() => {
+                        trackUiClick('sidebar', 'switch_locale', { option_value: option });
+                        setLocale(option);
+                      }}
+                      data-testid={`locale-${option.split('-')[0]}-btn`}
+                    >
+                      {FORK_LOCALE_SHORT_LABELS[option]}
+                    </Button>
+                  ))}
                 </div>
               </div>
 

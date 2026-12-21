@@ -1,19 +1,14 @@
 import saveAs from './save-as.json' with { type: 'json' };
 import { BRAND } from '../../shared/brand.ts';
-import { FORK_DEFAULT_LOCALE } from '../../shared/fork-defaults.ts';
+import { normalizeForkLocale } from '../../shared/fork-defaults.ts';
 import type { UiLocale } from '../../shared/ui-preferences.ts';
 
 export type NativeLocale = Exclude<UiLocale, 'system'>;
 
-export function resolveNativeLocale(locale: UiLocale, system: () => string): NativeLocale {
-  if (locale !== 'system') return locale;
-  switch (system().toLowerCase().split(/[-_]/)[0]) {
-    case 'zh': return 'zh-CN';
-    case 'ja': return 'ja-JP';
-    case 'ko': return 'ko-KR';
-    case 'en': return FORK_DEFAULT_LOCALE;
-    default: return FORK_DEFAULT_LOCALE;
-  }
+// Only vi-VN and en-US are selectable in this fork. Saved zh/ja/ko, "system" and unknown values
+// map to the fork default, and the OS language is ignored.
+export function resolveNativeLocale(locale: UiLocale, _system?: () => string): NativeLocale {
+  return normalizeForkLocale(locale);
 }
 
 const { displayName } = BRAND;

@@ -1756,7 +1756,7 @@ test('headless browser verifies Account workspace switch, Usage cloud balance se
   await page.setViewport({ width: 1440, height: 900 });
   page.setDefaultTimeout(12_000);
   await page.evaluateOnNewDocument(() => {
-    localStorage.setItem('opentv:locale', 'zh-CN');
+    history.replaceState(null, '', '?lang=zh-CN'); // zh-CN is hidden from the fork picker
     localStorage.setItem('opentv:theme', 'dark');
   });
 
@@ -1948,8 +1948,8 @@ test('OPEND-7176/7229/7243/7238: pricing, saved tier failures and delayed checko
   amy.balanceUsd = '0';
   amy.rechargeCreditsUsd = '0';
   await signInAs('amy');
-  await page.evaluate(() => localStorage.setItem('od.opentv.v1.locale', 'zh-CN'));
-  await openCanvas();
+  await page.goto(`${canvasUrl}${canvasUrl.includes('?') ? '&' : '?'}lang=zh-CN`);
+  await page.waitForSelector('.otv-node-error-strip');
   assert.match(await text(cta), /升级 Plus/);
   await openCanvasSettings();
   await openPlans();

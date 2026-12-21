@@ -184,7 +184,7 @@ const sidecar: DesktopSidecarManager = new DesktopSidecarManager({
 });
 
 const startupPreferences = readPersistedDesktopPreferences({ configPath });
-const startup = startupPreferences.locale ? { locale: startupPreferences.locale, resume: false } : desktopLocaleFallback(profile, configPath, API_ENV, warmProfile);
+const startup = startupPreferences.locale ? { locale: resolveNativeLocale(startupPreferences.locale), resume: false } : desktopLocaleFallback(profile, configPath, API_ENV, warmProfile);
 let nativeLocale: UiLocale = startup.locale;
 function currentLocale() {
   return resolveNativeLocale(nativeLocale, () => app.getLocale());
@@ -504,7 +504,7 @@ function registerIpc(): void {
   handle('opentv:set-locale', (_win, value: unknown) => {
     const next = parseUiLocale(value);
     if (!next || next !== value) return;
-    nativeLocale = next;
+    nativeLocale = resolveNativeLocale(next);
     // Electron's system locale may already have changed since the last menu was built.
     if (strings() !== menuStrings) installMenu();
   });
