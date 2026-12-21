@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ProviderConfig, ProviderTestResult } from '../../shared/types.ts';
 import { buildProviderConnectionFailure, extractSafeEndpointTarget } from '../../shared/provider-errors.ts';
+import { summarizeMusePoolStatus, type MusePoolStatusSnapshot } from '../../shared/muse-pool.ts';
 import { loopbackFetch } from '../loopback-fetch.ts';
 import {
   buildMusePoolHeaders,
@@ -229,6 +230,37 @@ export async function testMusePoolConnection(
       latencyMs: Date.now() - startedAt,
     });
   }
+}
+
+/** Reads /v1/pool/status for the settings page. Returns counts only, never account labels or the key. */
+export async function readMusePoolStatus(provider: ProviderConfig): Promise<MusePoolStatusSnapshot> {
+  const startedAt = Date.now();
+  let v1Url: string;
+  try {
+    ({ v1Url } = normalizeMusePoolEndpoints(provider.baseUrl));
+  } catch {
+    return { ok: false, error: 'invalid' };
+  }
+  // The gateway is always loopback; show host:port plus the fixed /v1 prefix.
+  const host = extractSafeEndpointTarget(v1Url);
+  const gateway = host ? `${host}/v1` : undefined;
+  const headers = buildMusePoolHeaders(provider.apiKey, { Accept: 'application/json' });
+  let res: Awaited<ReturnType<typeof fetchText>>;
+  try {
+    res = await fetchText(`${v1Url}/pool/status`, { method: 'GET', headers }, undefined, 5_000);
+  } catch {
+    return { ok: false, gateway, error: 'unreachable', latencyMs: Date.now() - startedAt };
+  }
+  const latencyMs = Date.now() - startedAt;
+  if (res.status === 401 || res.status === 403) return { ok: false, gateway, error: 'unauthorized', httpStatus: res.status, latencyMs };
+  if (!res.ok) return { ok: false, gateway, error: 'http', httpStatus: res.status, latencyMs };
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseJsonObject<Record<string, unknown>>(res.text, 'invalid JSON');
+  } catch {
+    return { ok: false, gateway, error: 'invalid', latencyMs };
+  }
+  return { ok: true, gateway, ...summarizeMusePoolStatus(parsed), latencyMs };
 }
 
 export async function generateViaMusePoolVideo(

@@ -16,6 +16,9 @@ were converted to static SVG; generated element IDs are scoped within each file.
 Their original paths, embedded images and colors are preserved.
 
 [sources.json](sources.json) records each upstream source path and revision.
+`muse-pool.svg` is the application icon of the MIT-licensed Muse Accounts desktop
+app, cropped to its tile so the shared avatar applies the corner radius; its
+border highlight was dropped and its element IDs are scoped with a `muse-pool-` prefix.
 `codex-mark.svg` reuses the color glyph from `codex-color.svg` with its white tile removed.
 `opendesign.svg` extracts the existing editor mark from `../opendesign-dark.svg`
 without altering its geometry; see the existing [logo provenance](../opendesign-logo-SOURCE.md).

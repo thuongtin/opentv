@@ -40,6 +40,7 @@ test('every built-in model provider resolves to a valid brand icon asset', () =>
     { id: 'deepseek', kind: 'openai-compatible' },
     { id: 'comfyui', kind: 'openai-compatible' },
     { id: 'local-minimax-h3', kind: 'local-video' },
+    { id: 'muse-pool', kind: 'local-video' },
   ];
 
   for (const p of builtinProviders) {
@@ -49,6 +50,9 @@ test('every built-in model provider resolves to a valid brand icon asset', () =>
   // Custom provider without matching ID falls back cleanly by kind or undefined (never crashes)
   assert.equal(resolveProviderBrandId({ id: 'my-relay', kind: 'openai-compatible' }), undefined);
   assert.equal(resolveProviderBrandId({ id: 'my-fal', kind: 'fal' }), 'fal');
+  // Muse Pool shares the local-video kind with the MiniMax H3 runtime but keeps its own mark
+  assert.equal(resolveProviderBrandId({ id: 'muse-pool', kind: 'local-video' }), 'muse-pool');
+  assert.equal(resolveProviderBrandId({ id: 'local-minimax-h3', kind: 'local-video' }), 'minimax');
 });
 
 test('every built-in local agent resolves to a valid brand spec and SVG', () => {
