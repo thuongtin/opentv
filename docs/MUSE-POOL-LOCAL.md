@@ -250,3 +250,93 @@ Record each sync here so the next one knows where to start
   own gateway default.
 - `npm run verify` blocks any growth of oversized files such as `store.ts`
   and `local-video.ts`. Put new muse-pool glue in a smaller module instead.
+
+## 7. Build and install the macOS desktop app
+
+The desktop app (`OpenTV.app`, Electron) runs its own copy of the server as a
+sidecar. It reads the same `~/.opentv/config.json` and `~/OpenTVProjects` as the
+source server, so the `muse-pool` provider and existing projects show up without
+extra setup. The sidecar binds a random loopback port on each launch and writes
+it to `~/.opentv/runtime.json` (`origin`, `mcpUrl`); it does not use `41730`.
+
+Run only one of the two servers at a time. Both write the same config and
+project files.
+
+### Build, sign and notarize (Apple Silicon)
+
+Needs Xcode command-line tools, `pkg-config` and a Developer ID Application
+certificate in the login keychain (`security find-identity -v -p codesigning`),
+plus a `notarytool` keychain profile (`xcrun notarytool store-credentials`).
+
+```sh
+npm ci --include=optional
+npm --prefix desktop ci
+MEDIA_JOBS=4 nice -n 15 npm --prefix desktop run media        # FFmpeg + OpenH264, once per machine
+node --experimental-strip-types scripts/release/sync-versions.ts v0.1.7   # optional: stamp the upstream version, do not commit
+nice -n 15 npm --prefix desktop run build
+cd desktop
+CSC_IDENTITY_AUTO_DISCOVERY=false ./node_modules/.bin/electron-builder --mac dir --arm64 \
+  -c.mac.identity="YOUR NAME (TEAMID)" -c.forceCodeSigning=true -c.mac.notarize=false --publish never
+W=$(mktemp -d /tmp/opentv-notary.XXXXXX)
+ditto -c -k --keepParent release/mac-arm64/OpenTV.app "$W/OpenTV.zip"
+xcrun notarytool submit "$W/OpenTV.zip" --keychain-profile <notary-profile> --wait
+xcrun stapler staple release/mac-arm64/OpenTV.app
+codesign --verify --deep --strict release/mac-arm64/OpenTV.app
+spctl -a -vv release/mac-arm64/OpenTV.app     # accepted, source=Notarized Developer ID
+rm -rf "$W"; cd ..
+git checkout -- package.json package-lock.json desktop/package.json desktop/package-lock.json \
+  packages/opentv .claude-plugin .codex-plugin .cursor-plugin   # undo the version stamp
+```
+
+Leave `OPENTV_UPDATE_CHANNEL` unset. The build then defaults to `none`, and
+the app never checks the upstream update feed, so it cannot replace itself with
+an upstream build that lacks `muse-pool`. Updating means rebuilding from the fork.
+
+### Install
+
+Stage outside `/Applications`, then move the bundle in one step. Move an
+existing `OpenTV.app` out of `/Applications` first as a backup.
+
+```sh
+S=$(mktemp -d /tmp/opentv-install.XXXXXX)
+ditto desktop/release/mac-arm64/OpenTV.app "$S/OpenTV.app"
+[ -e /Applications/OpenTV.app ] && mv /Applications/OpenTV.app "$S/OpenTV.app.previous"
+mv "$S/OpenTV.app" /Applications/OpenTV.app
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/OpenTV.app
+mdimport /Applications/OpenTV.app
+```
+
+### API keys move to the keychain
+
+On first launch the app encrypts plaintext provider keys in
+`~/.opentv/config.json` with the macOS keychain (`encryptedApiKey`). The source
+server cannot read those, so back up the file before the first launch:
+
+```sh
+cp -p ~/.opentv/config.json ~/.opentv/config.json.bak-before-desktop
+```
+
+### Switch from the LaunchAgent to the app
+
+```sh
+launchctl bootout gui/$(id -u)/com.example.opentv     # stop now
+launchctl disable gui/$(id -u)/com.example.opentv     # stay off after login; the plist is kept
+open /Applications/OpenTV.app
+```
+
+Agents and the CLI find the app's port through `~/.opentv/runtime.json`.
+Anything hard-coded to `http://127.0.0.1:41730` stops working while the app runs.
+
+### Switch back to the LaunchAgent
+
+```sh
+osascript -e 'quit app "OpenTV"'                       # quit the app fully, not just the window
+launchctl enable gui/$(id -u)/com.example.opentv
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.opentv.plist
+curl -s http://127.0.0.1:41730/api/health
+```
+
+The `muse-pool` key is now encrypted, so the source server shows the provider
+without a key. Save the gateway token again with the API call in section 3, or
+restore the backup if nothing changed since (`cp -p
+~/.opentv/config.json.bak-before-desktop ~/.opentv/config.json`, server stopped).
