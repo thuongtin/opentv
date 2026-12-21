@@ -32,3 +32,4 @@ export function resolveGitHubRepository(env: Environment = {}) {
 export function brandViteDefine(env: Environment) {
   return { __OPENTV_REPO_SLUG__: JSON.stringify(resolveGitHubRepository(env)) };
 }
+export { forkDefaultNames } from './fork-defaults.ts';

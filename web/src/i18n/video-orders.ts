@@ -1,4 +1,5 @@
 import type { WorkflowJob } from '@shared/types';
+import { isVietnamese, viTree } from './vi/runtime.ts';
 import type { Locale } from './index';
 
 export function formatQueuedReason(
@@ -103,10 +104,14 @@ export const queueCopy: Record<Locale, typeof queueTranslations['zh-CN']> = {
   ...queueTranslations,
   'ja-JP': queueTranslations['en-US'],
   'ko-KR': queueTranslations['en-US'],
+  'vi-VN': viTree(queueTranslations['en-US'], {
+    runningCount: (n: number) => `${n} đang chạy`,
+    queuedCount: (n: number) => `${n} đang xếp hàng`,
+  }),
 };
 
 export function getQueueCopy(isZh: boolean) {
-  return queueCopy[isZh ? 'zh-CN' : 'en-US'];
+  return queueCopy[isZh ? 'zh-CN' : isVietnamese() ? 'vi-VN' : 'en-US'];
 }
 
 const translations = {
@@ -200,6 +205,15 @@ export const videoOrders = {
   ...translations,
   'ja-JP': { ...translations['en-US'], ...switchCopy['ja-JP'] },
   'ko-KR': { ...translations['en-US'], ...switchCopy['ko-KR'] },
+  'vi-VN': viTree(translations['en-US'], {
+    confirmNew: (id: string, saved: boolean) => `Tác vụ đám mây ${id} ${saved ? 'đã được khôi phục' : 'không thành công'}. Đặt đơn mới có thể bị tính phí lần nữa. Đặt đơn mới?`,
+    stoppedDuringSubmit: (workspace: string) => `Đã dừng ở máy. Chưa nhận được mã tác vụ. ${workspace} vẫn có thể bị tính phí.`,
+    stoppedToast: (workspace: string) => `Đã dừng ở máy. ${workspace} vẫn có thể bị tính phí. Xem Tác vụ để biết cập nhật.`,
+    workflowCancelledMixedToast: (queued: number, dispatched: number) => `Đã hủy ${queued} tác vụ đang xếp hàng (không tính phí); ${dispatched} cảnh đã gửi vẫn có thể bị tính phí. Xem Tác vụ để biết cập nhật.`,
+    workflowCancelledDispatchedToast: (dispatched: number) => `Đã dừng ở máy. ${dispatched} cảnh đã gửi vẫn có thể bị tính phí. Xem Tác vụ để biết cập nhật.`,
+    switchedPending: (id: string) => `Đang kiểm tra đơn gốc ${id}. Model hiện tại chưa được gửi.`,
+    confirmNewOnceWarning: (id: string) => `Tác vụ gốc ${id} vẫn chưa được xác nhận và có thể vẫn thành công rồi bị tính phí. Một đơn mới với cài đặt hiện tại có thể bị tính phí lần nữa. Bạn vẫn có thể lấy kết quả đơn gốc sau, nó sẽ được lưu thành phiên bản khác và không ghi đè kết quả mới. Đặt đơn mới?`,
+  }),
 };
 
 // `needs_reconciliation`: the platform has not confirmed the submission result yet.

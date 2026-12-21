@@ -5,16 +5,10 @@ import { getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel,
 import { isSeedanceModel } from './compatible-provider.ts';
 import { atlasUpscalerForNode, findCuratedModel, resolveModelAlias, validUpscaleSpec } from './model-presets.ts';
 import {
-  collectCanvasMediaRefs, isWorkflowSource,
-  isLocalRelativeMediaPath,
-  mediaBaseName,
-  mediaHealthKey,
-  type ConsumedMediaRef,
-  type MediaHealthMap,
-  type MediaInputDiagnostic,
-  type MediaInputInvalidReason,
-  type MediaInputKind,
+  collectCanvasMediaRefs, isWorkflowSource, isLocalRelativeMediaPath, mediaBaseName, mediaHealthKey,
+  type ConsumedMediaRef, type MediaHealthMap, type MediaInputDiagnostic, type MediaInputInvalidReason, type MediaInputKind,
 } from './media-refs.ts';
+import { localizeEnglish } from './node-validation-locale.ts';
 import type { AssetRef, AssetRole, CanvasDocument, CanvasNode, CanvasNodeData, ModelDescriptor, NodeType, StoryEntity } from './types.ts';
 
 export {
@@ -45,7 +39,7 @@ export type NormalizedAudioMode =
   | 'text-to-sfx'
   | 'text-to-music';
 
-export type NodeValidationLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR';
+export type NodeValidationLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN';
 
 export type NodeValidationReasonCode =
   | 'text_missing_input'
@@ -384,7 +378,7 @@ export function validationMessage(
   locale: NodeValidationLocale,
 ): string {
   const entry = VALIDATION_MESSAGES[code];
-  return locale !== 'zh-CN' ? entry.en : entry.zh;
+  return locale !== 'zh-CN' ? localizeEnglish(locale, entry.en) : entry.zh;
 }
 
 export function imageReferenceModelError(
@@ -1486,7 +1480,7 @@ export function formatWorkflowValidationIssue(
     ...issue,
     message:
       locale !== 'zh-CN'
-        ? `Node "${label}": ${issue.message}`
+        ? localizeEnglish(locale, `Node "{0}": {1}`, [label, issue.message])
         : `节点「${label}」：${issue.message}`,
   };
 }

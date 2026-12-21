@@ -136,7 +136,8 @@ export function resolveChromeBinary(): string | null {
 
 export type TestBrowser = Awaited<ReturnType<typeof launchBrowser>>;
 
-export async function launchBrowser(t: TestContext, options: LaunchOptions) {
+/** `pinLocale: null` keeps the app's own first-run locale detection (for locale tests). */
+export async function launchBrowser(t: TestContext, options: LaunchOptions, { pinLocale = 'zh-CN' as string | null } = {}) {
   const { browser, controller, options: initial } = await (worker ??= start(options));
   if (initial.executablePath !== options.executablePath || JSON.stringify(initial.args) !== JSON.stringify(options.args)) {
     throw new Error('Use the same Chrome executable and flags throughout a test file');
@@ -151,6 +152,13 @@ export async function launchBrowser(t: TestContext, options: LaunchOptions) {
     const newPage = context.newPage.bind(context);
     context.newPage = async () => {
       const page = await newPage();
+      // The fork defaults to Vietnamese; browser assertions are written against the upstream default (Chinese).
+      // Pin the UI language (an explicit stored preference still wins).
+      if (pinLocale) await page.evaluateOnNewDocument((locale: string) => {
+        // fail-open: storage may be unavailable on opaque origins; the fork default then applies.
+        const store = Object.getOwnPropertyDescriptor(window, 'localStorage')?.get?.call(window) as Storage | undefined;
+        if (store && !Object.keys(store).some(key => /locale/i.test(key))) store.setItem('opentv.locale', locale);
+      }, pinLocale);
       const session = await page.createCDPSession();
       await session.send('Network.enable');
       await session.send('Network.setBlockedURLs', {

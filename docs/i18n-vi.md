@@ -1,0 +1,60 @@
+# Vietnamese localization (vi-VN)
+
+The fork ships a complete `vi-VN` locale and uses it as the default
+(`shared/fork-defaults.ts`, `FORK_DEFAULT_LOCALE`). Users can still pick any
+other language in Settings. The upstream zh/en sources are left untouched so
+upstream syncs stay mergeable.
+
+## How it works
+
+| Layer | Mechanism |
+| --- | --- |
+| Dictionaries (`web/src/i18n/*.ts`) | A `vi-VN` block. Large dictionaries are built with `viTree(enDict, overrides)`, which maps every English leaf through the catalog. |
+| Inline `isZh ? '中文' : 'English'` | `web/vite-plugin-vi-inline.ts` (build time, TypeScript AST) rewrites the English side to `__tv("key")` / `__tvf(...)`, looked up in the catalog at runtime. Tables read as `isZh ? a.zh : a.en` are wrapped with `__tx(...)`. |
+| Han-only literals (no English twin) | The same plugin wraps them in `__tv("<Han text>")`; the catalog key is the Han text (`catalog-han.ts`). |
+| Per-locale copy objects | `pickCopy(locale, zh, en)` in `web/src/i18n/vi/runtime.ts`. |
+| Function leaves | Wrapped so the template (`{0}`, `{1}`) is looked up, then filled with the real arguments. |
+| Desktop and server | `desktop/src/i18n.ts` and the `*.json` message files carry a `vi-VN` entry. Default project, canvas and node names come from `forkDefaultNames`. |
+
+Catalog files live in `web/src/i18n/vi/catalog-*.ts` and are spread into `catalog.ts`.
+
+## Adding a string
+
+1. Write the usual zh/en pair (or en key). Do not add a new CJK literal to a component.
+2. Add the English text (or the Han text for Han-only literals) with its Vietnamese translation to a `catalog-*.ts` file.
+3. Run `node scripts/i18n-vi-missing.mjs` (must print `missing: 0`) and `node --experimental-strip-types --test tests/localization-vi.test.ts`.
+
+Placeholders (`{0}`, `{name}`) must be kept. Vietnamese has no plurals, so a
+plural suffix placeholder may be dropped. No em dash.
+
+## Glossary
+
+| English | Vietnamese |
+| --- | --- |
+| project | dự án |
+| template | mẫu |
+| asset | tài nguyên |
+| Settings | Cài đặt |
+| storyboard, keyframe, canvas, node, workflow, Agent, prompt, model, skill, credit | kept as is |
+| scene / shot | cảnh / cảnh quay |
+| ending | kết thúc |
+| interactive film | phim tương tác |
+
+## Han text intentionally left
+
+- `zh` locale dictionaries and `isZh ? '中文'` branches (the Chinese side of every pair).
+- The language picker label for Chinese.
+- Prompts and system prompts sent to models (`server/voice-companion.ts`, `server/remake/*`, `server/agents/*`, `shared/agent-utils.ts`, `shared/canvas-quick-spawn.ts`, `shared/material-presets.ts`, `shared/interactive-templates.json`): changing them would change model behaviour.
+- Test fixtures (`tests/`), docs, READMEs, skills and examples.
+- Community case and template data loaded from remote sources (home, featured, interactive gallery).
+- Regexes that detect Chinese input.
+
+At runtime the UI scan (headless, `vi-VN`) finds no Han text on the app routes
+other than the remote community data above.
+
+## Upstream sync notes
+
+Files upstream also edits and that carry fork changes: `web/src/store/useAppStore.ts`,
+`web/src/store/uiPreferencesSync.ts`, `web/index.html`, `web/src/i18n/*.ts`,
+`web/vite.config.ts`, `packages/opentv/vite.config.ts`, `server/projects/*`,
+`server/index.ts`, `desktop/src/i18n.ts`. Re-run the two commands above after a merge.

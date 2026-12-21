@@ -1,3 +1,4 @@
+import { pickCopy } from './vi/runtime.ts';
 import { BRAND } from '../../../shared/brand.ts';
 import type { LocalAgentProbeState } from '../../../shared/types.ts';
 
@@ -95,5 +96,5 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
 };
 
 export function getLocalAgentProbeCopy(locale: string): LocalAgentProbeCopy {
-  return locale === 'zh-CN' ? COPY['zh-CN'] : COPY['en-US'];
+  return pickCopy(locale, COPY['zh-CN'], COPY['en-US']);
 }

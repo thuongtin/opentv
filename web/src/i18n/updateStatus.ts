@@ -9,6 +9,11 @@ const updateStatusText = {
     disk: 'Check available space and folder permissions.', signature: 'Signature verification failed. Check for updates again.',
     checksum: 'The update file is damaged. Download it again.', other: 'Update failed. Retry or export diagnostics.',
   },
+  'vi-VN': {
+    download: 'Đang tải bản cập nhật', network: 'Hãy kiểm tra mạng hoặc cài đặt proxy rồi thử lại.',
+    disk: 'Hãy kiểm tra dung lượng trống và quyền thư mục.', signature: 'Xác minh chữ ký thất bại. Hãy kiểm tra cập nhật lại.',
+    checksum: 'Tệp cập nhật bị hỏng. Hãy tải lại.', other: 'Cập nhật thất bại. Hãy thử lại hoặc xuất gói chẩn đoán.',
+  },
   'ja-JP': {
     download: 'アップデートをダウンロード中', network: 'ネットワークまたはプロキシ設定を確認し、もう一度お試しください。',
     disk: '空き容量とフォルダの権限を確認してください。', signature: '署名の検証に失敗しました。更新を再確認してください。',

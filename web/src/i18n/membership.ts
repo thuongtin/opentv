@@ -1,3 +1,5 @@
+import { viTree } from './vi/runtime.ts';
+
 const copy = {
   'zh-CN': {
     current: (plan: string) => `当前 · ${plan}`,
@@ -25,4 +27,7 @@ const copy = {
   },
 };
 
-export const membership = { ...copy, 'ja-JP': copy['en-US'], 'ko-KR': copy['en-US'] };
+export const membership = { ...copy, 'ja-JP': copy['en-US'], 'ko-KR': copy['en-US'], 'vi-VN': viTree(copy['en-US'], {
+  current: (plan: string) => `Hiện tại · ${plan}`,
+  estimate: (rate: number) => `Chỉ video, 12 cảnh × 5 giây = 60 giây, tính theo $${rate}/giây`,
+}) };

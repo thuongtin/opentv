@@ -1,3 +1,4 @@
+import { viTree } from './vi/runtime.ts';
 import { BRAND } from '../../../shared/brand.ts';
 import type {
   LocalH3DoctorReport,
@@ -37,7 +38,7 @@ export interface LocalH3SystemRequirementsCopy {
   cloudNote: string;
 }
 
-const LOCAL_H3_SYSTEM_REQUIREMENTS: Record<Locale, LocalH3SystemRequirementsCopy> = {
+const LOCAL_H3_SYSTEM_REQUIREMENTS_BASE: Record<Exclude<Locale, 'vi-VN'>, LocalH3SystemRequirementsCopy> = {
   'zh-CN': {
     title: '系统配置要求',
     currentBadge: '当前',
@@ -242,6 +243,10 @@ const LOCAL_H3_SYSTEM_REQUIREMENTS: Record<Locale, LocalH3SystemRequirementsCopy
     cloudNote:
       '4 GB RAM + 6 GB VRAM 이상 Vulkan GPU(NVIDIA/AMD/Intel)는 h3-ncnn-vulkan으로 비양자화 BF16 MiniMax H3를 로컬 실행할 수 있으며, 미지원 환경에서는 클라우드 minimax/h3-developer(약 $0.015/초)를 사용할 수 있습니다.',
   },
+};
+const LOCAL_H3_SYSTEM_REQUIREMENTS: Record<Locale, LocalH3SystemRequirementsCopy> = {
+  ...LOCAL_H3_SYSTEM_REQUIREMENTS_BASE,
+  'vi-VN': viTree(LOCAL_H3_SYSTEM_REQUIREMENTS_BASE['en-US']),
 };
 
 export function getLocalH3SystemRequirementsCopy(locale?: string): LocalH3SystemRequirementsCopy {
@@ -511,7 +516,7 @@ export interface LocalH3EngineModeCopy {
   oneClickDownloadCta: string;
 }
 
-const LOCAL_H3_ENGINE_MODE_COPY: Record<Locale, LocalH3EngineModeCopy> = {
+const LOCAL_H3_ENGINE_MODE_COPY_BASE: Record<Exclude<Locale, 'vi-VN'>, LocalH3EngineModeCopy> = {
   'zh-CN': {
     sectionTitle: '推理引擎模式',
     standardTabMac: '标准 · Metal h3.c',
@@ -593,6 +598,10 @@ const LOCAL_H3_ENGINE_MODE_COPY: Record<Locale, LocalH3EngineModeCopy> = {
     oneClickDownloadCta: '다운로드 및 활성화',
   },
 };
+const LOCAL_H3_ENGINE_MODE_COPY: Record<Locale, LocalH3EngineModeCopy> = {
+  ...LOCAL_H3_ENGINE_MODE_COPY_BASE,
+  'vi-VN': viTree(LOCAL_H3_ENGINE_MODE_COPY_BASE['en-US']),
+};
 
 export function getLocalH3EngineModeCopy(locale?: string): LocalH3EngineModeCopy {
   if (locale && locale in LOCAL_H3_ENGINE_MODE_COPY) {
@@ -640,7 +649,7 @@ export interface LocalH3ExternalServerCopy {
   presetComfy: string;
 }
 
-const LOCAL_H3_EXTERNAL_SERVER_COPY: Record<Locale, LocalH3ExternalServerCopy> = {
+const LOCAL_H3_EXTERNAL_SERVER_COPY_BASE: Record<Exclude<Locale, 'vi-VN'>, LocalH3ExternalServerCopy> = {
   'zh-CN': {
     title: '连接已有本地 / 局域网服务（BYO）',
     badge: 'Tela / SGLang / ComfyUI',
@@ -717,6 +726,10 @@ const LOCAL_H3_EXTERNAL_SERVER_COPY: Record<Locale, LocalH3ExternalServerCopy> =
     presetSglang: 'SGLang :30000',
     presetComfy: 'ComfyUI :8188',
   },
+};
+const LOCAL_H3_EXTERNAL_SERVER_COPY: Record<Locale, LocalH3ExternalServerCopy> = {
+  ...LOCAL_H3_EXTERNAL_SERVER_COPY_BASE,
+  'vi-VN': viTree(LOCAL_H3_EXTERNAL_SERVER_COPY_BASE['en-US']),
 };
 
 export function getLocalH3ExternalServerCopy(locale?: string): LocalH3ExternalServerCopy {

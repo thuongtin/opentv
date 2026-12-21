@@ -1,3 +1,4 @@
+import { pickCopy } from './vi/runtime.ts';
 import type { PlayerSpoilerSafeTree, ValidationIssue, ValidationIssueCode } from '@shared/interactive-types';
 import type { Locale } from './locale.ts';
 
@@ -433,5 +434,5 @@ const messages = {
 export type InteractivePlayerCopy = typeof messages['en-US'];
 
 export function getInteractivePlayerCopy(locale: Locale): InteractivePlayerCopy {
-  return locale === 'zh-CN' ? messages['zh-CN'] : messages['en-US'];
+  return pickCopy(locale, messages['zh-CN'], messages['en-US']);
 }

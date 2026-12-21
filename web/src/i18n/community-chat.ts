@@ -19,6 +19,14 @@ export const communityChat = {
     open: '打开飞书入群',
   },
   'en-US': discord,
+  'vi-VN': {
+    ...discord,
+    title: 'OpenTV trên Discord',
+    tooltip: 'Chia sẻ tác phẩm và đặt câu hỏi trong #opentv',
+    description: 'Tham gia máy chủ OpenDesign, rồi mở #opentv để trò chuyện cùng các nhà sáng tạo khác.',
+    join: 'Tham gia máy chủ',
+    open: 'Mở #opentv',
+  },
   'ja-JP': {
     ...discord,
     title: 'OpenTV の Discord',

@@ -1,6 +1,6 @@
 import { BRAND } from '@shared/brand';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useI18n } from '@/store/useI18n';
+import { tv, useI18n } from '@/store/useI18n';
 import { normalizeTrackingAgentId, normalizeTrackingModelId } from '@shared/tracking-config';
 import { trackUiClick } from '@/tracking/tracert';
 import { useElementViewed } from '@/tracking/useElementViewed';
@@ -1311,22 +1311,22 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
           ]
         : [
             {
-              title: 'Plan a storyboard from one idea',
+              title: tv('Plan a storyboard from one idea'),
               prompt:
                 'Plan a 16:9 short film workflow — confirm visual style, pacing, and voiceover choices with me first, then build the script, character sheets, keyframes, video clips, and final cut.',
             },
             {
-              title: 'Create character & scene sheets',
+              title: tv('Create character & scene sheets'),
               prompt:
                 'Review the project and create reusable character and scene visual cards for consistent multi-shot generation.',
             },
             {
-              title: 'Complete canvas & generate shots',
+              title: tv('Complete canvas & generate shots'),
               prompt:
                 'Inspect current canvas nodes, outline a clear step-by-step plan, and wire missing image, video, and audio steps.',
             },
             {
-              title: 'Import local scripts & media',
+              title: tv('Import local scripts & media'),
               prompt:
                 'Inspect local project scripts, reference images, and media assets, then recommend a production workflow.',
             },

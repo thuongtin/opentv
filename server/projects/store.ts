@@ -1,3 +1,4 @@
+import { forkDefaultNames } from '../../shared/fork-defaults.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { FileCache } from '../file-cache.ts';
@@ -271,24 +272,7 @@ export function sanitizeFilename(raw: string): string {
 }
 
 function defaultNodeLabel(nodeType: NodeType): string {
-  switch (nodeType) {
-    case 'text':
-      return '文本节点';
-    case 'script':
-      return '剧本节点';
-    case 'image':
-      return '图片节点';
-    case 'video':
-      return '视频节点';
-    case 'director':
-      return '导演台';
-    case 'editor':
-      return '剪辑器';
-    case 'audio':
-      return '音频节点';
-    case 'stage3d':
-      return '3D 虚拟片场';
-  }
+  return forkDefaultNames.nodeLabels[nodeType];
 }
 
 interface LinkedProjectRecord {
@@ -700,7 +684,7 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
     const canvasId = 'canvas-1';
-    const canvasName = input.initialCanvasName?.trim() || '画布 1';
+    const canvasName = input.initialCanvasName?.trim() || forkDefaultNames.canvas(1);
     const canvasFile = `canvases/${canvasId}.canvas.json`;
 
     const canvas: CanvasDocument = attachCanvasRevision({
@@ -718,7 +702,7 @@ export class ProjectStore {
     const project: ProjectMetadata = {
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id,
-      name: input.name.trim() || '未命名创作项目',
+      name: input.name.trim() || forkDefaultNames.project,
       description: input.description,
       kind: input.kind ?? 'short-drama',
       rootDir,
@@ -871,7 +855,7 @@ export class ProjectStore {
           schemaVersion: PROJECT_SCHEMA_VERSION,
           id: canvasId,
           projectId: project.id,
-          name: '画布 1',
+          name: forkDefaultNames.canvas(1),
           nodes: [],
           edges: [],
           viewport: { x: 0, y: 0, zoom: 1 },
@@ -927,7 +911,7 @@ export class ProjectStore {
         schemaVersion: PROJECT_SCHEMA_VERSION,
         id: canvasId,
         projectId: id,
-        name: '画布 1',
+        name: forkDefaultNames.canvas(1),
         nodes: [],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -947,7 +931,7 @@ export class ProjectStore {
         canvases: [
           {
             id: canvasId,
-            name: '画布 1',
+            name: forkDefaultNames.canvas(1),
             file: canvasFile,
             order: 0,
             nodeCount: 0,
@@ -1040,10 +1024,10 @@ export class ProjectStore {
         : `canvas-${nextOrder + 1}-${randomUUID().slice(0, 4)}`;
       const existingNames = new Set(project.canvases.map((c) => c.name));
       let nextNum = nextOrder + 1;
-      while (existingNames.has(`画布 ${nextNum}`)) {
+      while (existingNames.has(forkDefaultNames.canvas(nextNum))) {
         nextNum += 1;
       }
-      const name = input.name?.trim() || `画布 ${nextNum}`;
+      const name = input.name?.trim() || forkDefaultNames.canvas(nextNum);
       const file = `canvases/${id}.canvas.json`;
       const now = new Date().toISOString();
 
@@ -1261,7 +1245,7 @@ export class ProjectStore {
   ): Promise<CanvasDocument> {
     const source = await this.getCanvas(projectId, canvasId);
     return this.createCanvas(projectId, {
-      name: newName?.trim() || `${source.name} 副本`,
+      name: newName?.trim() || `${source.name}${forkDefaultNames.copySuffix}`,
       nodes: structuredClone(source.nodes),
       edges: structuredClone(source.edges),
       viewport: source.viewport ? { ...source.viewport } : undefined,

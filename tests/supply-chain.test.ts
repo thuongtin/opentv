@@ -385,7 +385,7 @@ test('the SBOM command emits the renamed candidate filename and component for th
   for (const path of ['shared', 'scripts/release', 'desktop/scripts', 'desktop/.media', 'desktop/release']) {
     mkdirSync(join(dir, path), { recursive: true });
   }
-  for (const file of ['shared/brand.ts', 'shared/yt-dlp.json', 'scripts/release/sbom.ts', 'desktop/scripts/build-h3.mjs', 'desktop/scripts/media.sh']) {
+  for (const file of ['shared/brand.ts', 'shared/fork-defaults.ts', 'shared/yt-dlp.json', 'scripts/release/sbom.ts', 'desktop/scripts/build-h3.mjs', 'desktop/scripts/media.sh']) {
     writeFileSync(join(dir, file), read(file));
   }
   const config = JSON.parse(read('shared/brand.json'));

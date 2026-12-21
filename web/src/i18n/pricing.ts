@@ -1,8 +1,9 @@
+import { viTree } from './vi/runtime.ts';
 import type { Locale } from './locale';
 
-export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금' };
+export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금', 'vi-VN': 'Bảng giá' };
 
-const copy = {
+const copyBase = {
   'zh-CN': {
     usage: '用量', title: '充值', workspace: '个人工作区', preview: '预览',
     pay: '充值', openRecharge: '打开充值窗口', balance: 'API 钱包', balanceHint: '用于按量付费的模型调用。', signIn: '登录后查看余额。',
@@ -180,6 +181,8 @@ const copy = {
     guest: '미리보기 · 로그인이 필요합니다', demo: '미리보기 · Stripe 결제 {amount} · 주문이 생성되지 않았습니다.',
   },
 };
+
+const copy = { ...copyBase, 'vi-VN': viTree(copyBase['en-US']) };
 export function pricingText(locale: Locale): typeof copy['en-US'] {
   return copy[locale];
 }
@@ -189,6 +192,7 @@ export const pricingUnavailable = {
   'en-US': 'Cannot open pricing',
   'ja-JP': '料金ページを開けません',
   'ko-KR': '요금 페이지를 열 수 없습니다.',
+  'vi-VN': 'Không mở được trang bảng giá',
 };
 
 const specs: Record<string, string[]> = {
@@ -202,8 +206,20 @@ const specs: Record<string, string[]> = {
   standard: ['标准','標準','표준'],
 };
 
+const specsVi: Record<string, string> = {
+  'text reasoning': 'Suy luận văn bản',
+  'generation or edit': 'Tạo hoặc chỉnh sửa',
+  'reference video': 'Có video tham chiếu',
+  'no video input': 'Không có video đầu vào',
+  'native audio': 'Có âm thanh gốc',
+  '5s minimum': 'Tối thiểu 5 giây',
+  medium: 'Chất lượng trung bình', generate: 'Tạo từ văn bản',
+  standard: 'Tiêu chuẩn',
+};
+
 export function localizedSpec(label: string, locale: Locale) {
   if (locale === 'en-US') return label;
+  if (locale === 'vi-VN') return label.split(' · ').map(part => specsVi[part.toLowerCase()] ?? part.replace(/^(\d+)s$/, '$1 giây')).join(' · ');
   const index = { 'zh-CN': 0, 'ja-JP': 1, 'ko-KR': 2 }[locale];
   return label.split(' · ').map(part => specs[part.toLowerCase()]?.[index] ??
     part.replace(/^(\d+)s$/, locale === 'ko-KR' ? '$1초' : '$1秒')).join(' · ');
@@ -218,4 +234,5 @@ export const workspaceUnavailable = {
   'en-US': 'The original workspace is unavailable. This request was not sent. Earlier steps may incur charges. Confirm the workspace in Settings → Account.',
   'ja-JP': '元のワークスペースが利用できないため、このリクエストは送信されませんでした。送信済みの処理には料金が発生する場合があります。「設定 → アカウント」でワークスペースを確認してください。',
   'ko-KR': '기존 워크스페이스를 사용할 수 없어 이번 요청은 전송되지 않았습니다. 이미 전송된 단계에는 요금이 부과될 수 있습니다. 설정 → 계정에서 워크스페이스를 확인하세요.',
+  'vi-VN': 'Workspace gốc không khả dụng. Yêu cầu này chưa được gửi. Các bước trước đó có thể bị tính phí. Hãy xác nhận workspace trong Cài đặt → Tài khoản.',
 };

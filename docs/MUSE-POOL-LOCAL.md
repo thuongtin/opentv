@@ -389,3 +389,5 @@ The `muse-pool` key is now encrypted, so the source server shows the provider
 without a key. Save the gateway token again with the API call in section 3, or
 restore the backup if nothing changed since (`cp -p
 ~/.opentv/config.json.bak-before-desktop ~/.opentv/config.json`, server stopped).
+
+Vietnamese localization (default locale, i18n plugin, files to re-check after a merge): see [i18n-vi.md](i18n-vi.md).
