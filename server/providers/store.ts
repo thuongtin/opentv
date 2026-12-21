@@ -2899,7 +2899,7 @@ export class ProviderService {
 
     if (provider.kind === 'local-video') {
       const res = await generateLocalImage({
-        providerId: provider.id, baseUrl: localMediaBaseUrl(provider), apiKey: provider.apiKey, notes: provider.notes,
+        providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, notes: provider.notes,
         model: model.id, prompt: req.prompt, negativePrompt: req.negativePrompt, aspectRatio: req.aspectRatio,
         resolution: req.resolution, referenceImages: req.referenceImages,
         seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined, signal: req.signal,

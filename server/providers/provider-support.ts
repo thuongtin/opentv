@@ -138,7 +138,8 @@ export function localFallback(provider: ProviderConfig, id: string, modality: Mo
   };
 }
 
-// Muse Pool resolves its own default gateway; other local engines default to H3.
+// Local video only: Muse Pool resolves its own default gateway, other engines default to H3.
+// Local image passes the raw baseUrl so generateLocalImage picks the engine default (Tela, H3).
 export function localMediaBaseUrl(provider: ProviderConfig): string | undefined {
   if (provider.baseUrl) return provider.baseUrl;
   return detectLocalVideoEngine(provider) === 'muse-pool' ? undefined : DEFAULT_LOCAL_H3_URL;

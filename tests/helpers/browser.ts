@@ -157,14 +157,26 @@ export async function launchBrowser(t: TestContext, options: LaunchOptions, { pi
       if (pinLocale) await page.evaluateOnNewDocument((locale: string) => {
         // fail-open: storage may be unavailable on opaque origins; the fork default then applies.
         const store = Object.getOwnPropertyDescriptor(window, 'localStorage')?.get?.call(window) as Storage | undefined;
-        if (store && !Object.keys(store).some(key => /locale/i.test(key))) store.setItem('opentv.locale', locale);
+        // A locale the test saved through the server settings is bootstrapped into the HTML and wins over the pin.
+        const serverLocale = () => {
+          try {
+            const text = document.getElementById('opentv-ui-preferences')?.textContent;
+            const value = text ? (JSON.parse(text) as { values?: { locale?: unknown } }).values?.locale : undefined;
+            return typeof value === 'string' && value !== 'system' ? value : undefined;
+          } catch {
+            return undefined; // fail-open: malformed bootstrap JSON keeps the default pin
+          }
+        };
         // The fork migrates saved zh/ja/ko to Vietnamese; only the ?lang= URL override keeps them selectable.
         // Decide just before the app boots so a test hook that stores en-US or vi-VN still wins.
         const pinUrl = () => {
+          const server = serverLocale();
+          if (!server && store && !Object.keys(store).some(key => /locale/i.test(key))) store.setItem('opentv.locale', locale);
           const saved = store ? Object.keys(store).filter(key => /locale/i.test(key)).map(key => store.getItem(key) ?? '') : [];
           const url = new URL(location.href);
-          if (url.searchParams.has('lang') || saved.some(value => /^(en|vi)/i.test(value))) return;
-          url.searchParams.set('lang', locale);
+          if (url.searchParams.has('lang') || /^(en|vi)/i.test(server ?? '')) return;
+          if (!server && saved.some(value => /^(en|vi)/i.test(value))) return;
+          url.searchParams.set('lang', server ?? locale);
           history.replaceState(null, '', url);
         };
         if (document.readyState === 'loading') document.addEventListener('readystatechange', pinUrl, { once: true });
