@@ -2,6 +2,7 @@ import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 import { MissingProviderCredentialsError } from './errors.ts';
 import { MUSE_POOL_ASPECT_RATIOS, type MusePoolVideoMode } from './muse-pool.ts';
 import type { MusePoolReconnectOptions } from './muse-pool-reconnect.ts';
+import { unavailableLocalImage } from './local-image.ts';
 
 export type LocalVideoEngine = 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn' | 'muse-pool';
 
@@ -37,6 +38,7 @@ export interface LocalVideoGenerationOptions extends MusePoolReconnectOptions {
 }
 
 export interface LocalImageGenerationOptions extends MusePoolReconnectOptions {
+  beforeDispatch?: () => Promise<void>;
   providerId?: string;
   baseUrl?: string;
   apiKey?: string;
@@ -192,6 +194,8 @@ export function routedH3Model(providers: ProviderConfig[], raw: string, provider
   const bound = providers.find(p => p.id === providerId);
   const staleHint = providerId === 'atlascloud' || providerId === 'opendesign-account';
   if (providerId && !staleHint && !bound?.enabled) {
+    if (modality === 'image' && model.modality === 'image' && (providerId === 'local-minimax-h3' ||
+      (bound?.kind === 'local-video' && providerH3Model(bound, raw)?.id === model.id))) unavailableLocalImage(providerId);
     throw new MissingProviderCredentialsError('Bound provider is unavailable or disabled. No fallback is authorized.');
   }
   if (bound && !staleHint && bound.kind !== 'local-video') {

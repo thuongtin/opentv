@@ -227,3 +227,18 @@ test('Media estimate route wraps null provider quotes as JSON objects', async t 
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { costUsd: null });
 });
+
+test('only an exact, identified, expiring AMR price supplies card credits', () => {
+  const expiresAt = new Date(2000).toISOString();
+  const paid = { credits: 395, exact: true, workspace_id: 'w', model: 'm', quote_expires_at: expiresAt, waiver_applied: false };
+  const quote = (patch: Record<string, unknown>) => confirmedPaidQuote({ ...paid, ...patch }, 'w', 'm', 1000, 10_000);
+  assert.deepEqual(quote({}), { costUsd: 0.0395, expiresAt, confirmedCredits: 395 });
+  for (const patch of [
+    { exact: false }, { workspace_id: undefined }, { model: undefined }, { waiver_applied: true },
+    { workspace_id: 'other' }, { model: 'other' }, { quote_expires_at: undefined },
+    { quote_expires_at: new Date(999).toISOString() }, { range: true },
+  ]) {
+    const result = quote(patch);
+    assert.ok(typeof result !== 'object' || !('confirmedCredits' in result));
+  }
+});

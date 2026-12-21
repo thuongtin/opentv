@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { injectPrismBootstrapIntoHtml } from '../server/projects/prism-templates.ts';
-import { readHomePlacements, remainingMs, selectPlacements } from '../web/src/api/homePlacements.ts';
-import { fetchHomePlacements } from '../web/src/api/transport.ts';
+import { fetchHomePlacements, remainingMs, selectPlacements } from '../web/src/api/homePlacements.ts';
 import { pricingPageAreas } from '../web/src/tracking/pricing.ts';
 import { UI_VIEW_REGISTRY, UI_CLICK_REGISTRY } from '../shared/tracking-registry.ts';
 import { API_ENV, endpoints } from '../shared/api-environment.ts';
@@ -117,9 +116,11 @@ test('delivery stays in the selected environment, language and resource', async 
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, endpoints.prism + '/resources/' + resourceId + '/channels/default/ja.json');
     assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.cache, 'no-store');
     return Response.json({ ...envelope, ...change });
   });
-  const read = () => readHomePlacements('ja-JP', new AbortController().signal, globalThis.fetch);
+  const read = () => fetchHomePlacements('ja-JP', new AbortController().signal);
   assert.deepEqual(await read(), envelope.content);
   for (change of [{ environment: 'other' }, { locale: 'en' }, { channel: 'other' }, { resourceId: 'wrong' }]) {
     assert.equal(await read(), undefined);

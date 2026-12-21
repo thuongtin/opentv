@@ -46,6 +46,7 @@ export function canNodesConnect(
 export function canvasPortMode(node: Pick<CanvasNode, 'type' | 'data'>) {
   const { mode, model } = node.data;
   if (node.type === 'video' && (inferModeFromModelId('video', model) === 'lipsync' ||
+    (!mode?.trim() && model?.trim().toLowerCase() === 'sync-3') ||
     ['lipsync', 'lip-sync', 'lip_sync'].includes(mode?.trim().toLowerCase() ?? ''))) return 'lipsync';
   return mode;
 }
@@ -234,6 +235,11 @@ export function reconcileEdgesForNodeMode(
       continue;
     }
 
+    // Keep inactive references intact. They cannot become a source clip or dubbing track.
+    if (targetNode.type === 'video' && (edge.targetHandle === 'ref_video' || edge.targetHandle === 'ref_audio')) {
+      nextEdges.push(edge);
+      continue;
+    }
     const existingPort = edge.targetHandle ? inputPortById.get(edge.targetHandle) : undefined;
     if (existingPort && existingPort.channel === srcPort.channel) {
       if (!existingPort.multiple && !preserveSources) {

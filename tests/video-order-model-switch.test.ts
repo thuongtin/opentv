@@ -248,3 +248,11 @@ test('OPEND-7565 model switch: a superseded order does not pause an adaptation r
   const a1 = (await studio.store.getCanvas(project.id, canvas.id)).nodes.find((n) => n.id === 'a1')!;
   assert.doesNotMatch(a1.data.errorMessage ?? '', /视频订单待确认/);
 });
+
+test('a legacy AtlasCloud selection never reorders after its fallback account task fails', { timeout: 60_000 }, async t => {
+  const { studio, project, canvas, setFilm, setOriginal, accepted } = await switchedModelFixture(t, 'Legacy channel fallback');
+  await setFilm({ providerId: 'atlascloud' });
+  setOriginal('rejected');
+  await assert.rejects(studio.executor.runNode(project.id, canvas.id, 'film'), /No new order placed/);
+  assert.equal(accepted().length, 1);
+});

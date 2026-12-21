@@ -1,4 +1,5 @@
-import { confirmedMediaQuote } from '../../shared/media-estimate.ts';
+import { parseVideoTokenRates, withoutPrice } from './catalog-pricing.ts';
+import { confirmedMediaQuote, CREDITS_PER_USD } from '../../shared/media-estimate.ts';
 import { draftScope } from '../../shared/canvas-drafts.ts';
 import { currentGeneration } from '../generation-tracking.ts';
 import type { OpenDesignVideoOptions } from './opendesign-video-options.ts';
@@ -32,7 +33,7 @@ import { MissingProviderCredentialsError, VideoPendingError, VideoRecoveryAccess
 import { REPO_ROOT } from '../paths.ts';
 import type { VideoSpec } from '../../shared/workflow-scope.ts';
 import { canUsePersonalSummary } from '../../shared/workspace-billing.ts';
-import { mediaLimitMessage, type MediaLimit } from '../../shared/media-limit.ts';
+import { extractRequiredCredits, mediaLimitMessage, type MediaLimit } from '../../shared/media-limit.ts';
 import type { LinkBilling } from '../../shared/link-billing.ts';
 import {
   cleanOpenDesignOutboundUrl,
@@ -122,7 +123,6 @@ export const OPENDESIGN_WORKSPACE_HEADER = 'x-vela-workspace-id';
 
 const ACCOUNT_CACHE_TTL_MS = 30_000;
 const MODELS_CACHE_TTL_MS = 15 * 60_000;
-const CREDITS_PER_USD = 10_000;
 const ACCOUNT_REMOTE_TIMEOUT_MS = 8_000;
 
 export interface GetAccountStatusOptions {
@@ -273,7 +273,7 @@ let appliedStatusRequest = 0;
 let pendingLogin: PendingLoginState | null = null;
 // Polls can arrive after the child has been released. Keep the bounded reason
 // separate from account errors, which would break unrelated BYOK operations.
-let lastLoginError: LoginError | undefined;
+let lastLoginError: PendingLoginState['error'];
 
 // Only paired catalog 401s from the same account can disprove the local fallback.
 // Keep this evidence in memory, scoped to the credentials that were rejected.
@@ -1253,7 +1253,7 @@ export async function getAccountStatus(
     connectorInstalled,
     ...(reauthRequired ? { reauthRequired: true } : {}),
     ...(!signedIn && pendingLogin ? loginFields(pendingLogin) : {}),
-    ...(!signedIn && !pendingLogin && lastLoginError ? { loginError: lastLoginError } : {}),
+    ...(!signedIn && !pendingLogin ? lastLoginError : undefined),
     ...(connectorVersion ? { connectorVersion } : {}),
     checkedAt,
   };
@@ -1397,7 +1397,7 @@ async function beginLogin(options?: StartLoginOptions): Promise<AccountStatus> {
       reauth = { tokenHash, runtimeHash: hashToken(nonEmptyString(profile?.runtimeKey)), controlRejected: false };
     }
   }
-  const { loginError: _previous, ...current } = await refresh();
+  const { loginError: _previous, loginCreateFailed: _createFailed, ...current } = await refresh();
   if (current.signedIn) return current;
   if (generation !== loginGeneration) {
     finishOnce('cancelled', 'cancelled', 'cancel');
@@ -1411,9 +1411,9 @@ async function beginLogin(options?: StartLoginOptions): Promise<AccountStatus> {
     return current;
   }
   if (!command) {
-    lastLoginError = 'vela_binary_missing';
-    finishOnce('failure', lastLoginError);
-    return { ...current, loginError: lastLoginError, error: lastLoginError };
+    lastLoginError = { loginError: 'vela_binary_missing' };
+    finishOnce('failure', lastLoginError.loginError);
+    return { ...current, ...lastLoginError, error: lastLoginError.loginError };
   }
 
   const handoff = await desktopAccount?.handoff();
@@ -1451,9 +1451,9 @@ async function beginLogin(options?: StartLoginOptions): Promise<AccountStatus> {
     cleanup: cleanup.promise,
     stop(reason, source) {
       if (pendingLogin !== state) return;
-      state.error = reason;
+      state.error = progress.terminalError(reason, source);
       release();
-      lastLoginError = reason;
+      lastLoginError = state.error;
       terminateLoginTree(child);
       const outcome = reason === 'cancelled' || reason === 'timeout' ? reason : 'failure';
       finishOnce(outcome, reason === 'timeout' && progress.browserFailed ? 'browser_open_error' : reason, source);
@@ -1540,7 +1540,7 @@ async function beginLogin(options?: StartLoginOptions): Promise<AccountStatus> {
   if (pendingLogin === state && state.exited) await state.settled;
   if (options?.requireAuthUrl && !state.authUrl) state.stop('timeout', 'url_deadline');
   if (pendingLogin === state) return { ...current, ...loginFields(state) };
-  if (state.error) return { ...current, error: state.error, loginError: state.error };
+  if (state.error) return { ...current, error: state.error.loginError, ...state.error };
   return getAccountStatus(true, options?.accountScope);
 }
 
@@ -1886,7 +1886,7 @@ function buildOpenDesignParamSpecs(
   return specs;
 }
 
-type CatalogPrice = Pick<ModelDescriptor, 'priceUsd' | 'priceUnit' | 'priceUsdByResolution'>;
+type CatalogPrice = Pick<ModelDescriptor, 'priceUsd' | 'priceUnit' | 'priceUsdByResolution' | 'videoTokenRatesUsd'>;
 
 function audioDescriptionPrice(description: string, expectedUnit?: string): CatalogPrice {
   if (description.indexOf('$') !== description.lastIndexOf('$')) return {};
@@ -1924,8 +1924,9 @@ function parseMediaPrice(pricing: unknown, modality: ModelModality, resolutions?
   if (!pricing || typeof pricing !== 'object') return {};
   const { unit, display, tiers = [] } = pricing as Record<string, unknown>;
   const priceUnit = modality === 'image' ? 'image' : 'second';
-  if (unit !== `per_${priceUnit}` || !Array.isArray(tiers)) return {};
   if (Object.keys(pricing).some(key => !['unit', 'display', 'tiers'].includes(key))) return {};
+  if (modality === 'video' && unit === '1m_tokens') return parseVideoTokenRates(tiers, resolutions);
+  if (unit !== `per_${priceUnit}` || !Array.isArray(tiers)) return {};
   if (!tiers.length) {
     if (typeof display !== 'string' || !/^\s*\$\d+(?:\.\d+)?\s*\/\s*(?:image|img|s|sec|second)\s*$/i.test(display)) return {};
     const parsed = parseOpenDesignDescriptionPrice(display, modality);
@@ -2053,7 +2054,7 @@ export function normalizeOpenDesignRow(row: Record<string, unknown>): ModelDescr
     ...(summary ? { description: summary.slice(0, 500) } : {}),
     costTier: 'standard',
     ...price,
-    priceLabel: modality !== 'audio' && !price.priceUnit ? 'TBD' : 'OpenDesign Cloud',
+    priceLabel: modality !== 'audio' && (!price.priceUnit || price.priceUnit === '1m-tokens') ? 'TBD' : 'OpenDesign Cloud',
     supportedModes,
     ...(capabilities ? { capabilities } : {}),
     ...(defaultParams ? { defaultParams } : {}),
@@ -2235,11 +2236,6 @@ const FIXED_LITE_MODELS = new Map([
   ['opendesign:nano-banana-3-lite', 'image'],
   ['opendesign:nano-banana-2-lite', 'image'],
 ]);
-
-function withoutPrice(model: ModelDescriptor): ModelDescriptor {
-  const { priceUsd, priceUnit, priceUsdByResolution, ...rest } = model;
-  return { ...rest, priceLabel: 'TBD' };
-}
 
 async function fillFixedLitePrice(model: ModelDescriptor, auth: { apiUrl: string; token: string; workspaceId?: string }) {
   const { resolutions, durations } = model.capabilities ?? {};
@@ -2581,7 +2577,7 @@ export class OpenDesignMediaError extends Error { readonly phase: 'submit' | 'po
     const policy = contentPolicyCategory(errText);
     const blocked = status === 403 && policy;
     const code = phase === 'download' ? undefined : status === 402 ? 'insufficient_balance' : status === 403 && !blocked ? 'tier_limit_exceeded' : limit;
-    const requiredCredits = status === 402 ? /required\s+credits\s*[:=]\s*(\d+)/i.exec(errText)?.[1] : undefined;
+    const requiredCredits = code === 'insufficient_balance' ? extractRequiredCredits(errText) : undefined;
     const baseMessage = mediaLimitMessage(code, false);
     const unknownState = status === 409 ? parseUnknownRequestState(errText) : undefined;
     const message = blocked
@@ -2634,7 +2630,7 @@ export function createOpenDesignTaskFailureError(
     rawCode === 'insufficient_credits' ||
     /insufficient[_\s]*(balance|credits?)/i.test(rawMessage)
   ) {
-    return new OpenDesignMediaError(modality, 402, detail);
+    return new OpenDesignMediaError(modality, 402, rawSerialized);
   }
   if (
     rawCode === 'tier_limit_exceeded' ||
@@ -3108,10 +3104,7 @@ export function dedupeOpenDesignVideoReferenceImages(opts: {
 }
 
 type VideoAuth = NonNullable<Awaited<ReturnType<typeof getOpenDesignBearer>>>;
-export type VideoReceipt = Pick<VideoOrder, 'taskId' | 'taskUrl' | 'waitTimedOut' | 'workspaceId' | 'accountHash' | 'status' | 'actualCostUsd'> & {
-  modelId: string;
-  estimatedCostUsd?: number;
-};
+export type { VideoReceipt } from './media-recovery.ts';
 
 function videoAccountHash(auth: VideoAuth) {
   return createHash('sha256').update(JSON.stringify([auth.apiUrl, auth.userId ?? auth.email])).digest('hex');
@@ -3141,6 +3134,7 @@ export async function recoverOpenDesignVideo(
   order: VideoOrder, scope: GetAccountStatusOptions,
   update: (status: 'succeeded' | 'failed' | 'pending', cost?: number) => Promise<void>,
 ) {
+  if (order.compatible) throw new VideoRecoveryAccessError(403);
   const auth = await getOpenDesignBearer(scope);
   if (!auth) throw new VideoRecoveryAccessError(401);
   if (!(auth.userId || auth.email) || auth.workspaceId !== order.workspaceId ||

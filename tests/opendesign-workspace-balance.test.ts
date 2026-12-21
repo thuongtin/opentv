@@ -1,3 +1,4 @@
+import { registerLoginTests } from './fixtures/browser-login.ts';
 import { BRAND } from '../shared/brand.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -2046,7 +2047,9 @@ test('invalid cancellation requests return 400 and sign-out clears the pending l
   assert.equal((await (await fetch(`${url}/api/account/status?refresh=true`)).json()).account.loginError, undefined);
 });
 
-test('all standalone sign-in entry points share manual authorization, restart, cancellation and timeout recovery', async t => {
+registerLoginTests(loginBrowser);
+
+test('all standalone sign-in entry points share manual authorization, cancellation and timeout recovery', async t => {
   const fixture = await loginBrowser(t);
   if (!fixture) return;
   const { page, url, amr, studio } = fixture;
@@ -2060,15 +2063,15 @@ test('all standalone sign-in entry points share manual authorization, restart, c
     const link = await page.waitForSelector('a[data-testid="login-manual"]', { visible: true });
     assert.equal(await link!.evaluate(el => (el as HTMLAnchorElement).href), 'https://open-design.ai/mock');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.loginOpen), undefined);
-    assert.ok(await page.$('[data-state="pending"]'));
-    assert.ok(await page.$('[data-testid="login-cancel"]:enabled'));
-    assert.ok(await page.$('[data-testid="login-retry"]:enabled'));
+    assert.ok(await page.$('[data-state="pending"] [data-testid="login-cancel"]:enabled'));
+    assert.ok(await page.$('[data-testid="login-copy"]:enabled'));
   };
   const start = async (id: string) => {
     const response = page.waitForResponse(r => r.url().endsWith('/api/account/login'));
     await click(id);
     const { account } = await (await response).json();
     await pending();
+    if (!id.includes('menu') && id !== 'login-retry') assert.ok(await page.$(selector(id) + ':disabled[aria-busy="true"]'), id);
     return account.loginId;
   };
   const cancel = async () => {
@@ -2077,10 +2080,7 @@ test('all standalone sign-in entry points share manual authorization, restart, c
     assert.equal(await page.$(selector('login-manual')), null);
   };
   await page.goto(url);
-  const first = await start('sidebar-quick-signin-btn');
-  assert.ok(first);
-  assert.equal(await start('sidebar-quick-signin-btn'), first);
-  assert.notEqual(await start('login-retry'), first);
+  assert.ok(await start('sidebar-quick-signin-btn'));
   await cancel();
   await click('sidebar-user-btn');
   await start('sidebar-menu-signin-btn');

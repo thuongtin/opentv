@@ -1,4 +1,4 @@
-import { compatibleMediaFallback } from './compatible-provider.ts';
+import { compatibleMediaFallback, requiresCompatibleKey } from './compatible-provider.ts';
 import {
   canonicalizeVideoMode,
   isModelAvailable,
@@ -10,7 +10,7 @@ import {
 } from './model-capabilities.ts';
 import { findCuratedModel, resolveModelAlias } from './model-presets.ts';
 import { isWorkflowSource, normalizeAudioMode, normalizeImageMode, normalizeVideoMode } from './node-validation.ts';
-import type { CanvasDocument, CanvasNode, CanvasNodeData, ModelDescriptor, ModelModality, NodeType, ProviderConfig } from './types.ts';
+import type { CanvasDocument, CanvasNode, CanvasNodeData, ModelCatalogWarning, ModelDescriptor, ModelModality, NodeType, ProviderConfig } from './types.ts';
 
 export const FALLBACK_IMAGE_MODEL_PRESET = 'openai/gpt-image-2.6-flare/text-to-image';
 export const FALLBACK_IMAGE_EDIT_MODEL_PRESET = 'google/nano-banana-3/edit';
@@ -150,6 +150,32 @@ export function templateReferenceCount(canvas: Pick<CanvasDocument, 'nodes' | 'e
     ? source.data.outputAssets!.filter(ref => ref.kind === 'image' && ref.relativePath?.trim()).length : 1), images.length);
 }
 
+// An incomplete catalog cannot establish that a bare model has disappeared.
+// Only ignore failures from unrelated providers that cannot serve this request.
+export function catalogBlocksFallback(
+  modality: ModelModality, data: Partial<CanvasNodeData>, providers: readonly ProviderConfig[],
+  warnings: readonly ModelCatalogWarning[],
+) {
+  const pinned = data.model?.trim().startsWith('opendesign:') ? 'opendesign-account' : data.providerId?.trim();
+  return warnings.some(w => {
+    if (w.modality && w.modality !== modality) return false;
+    if (pinned && w.providerId && w.providerId !== pinned) return false;
+    if (w.code !== 'provider_catalog_failed') return w.code === (modality === 'text' ? 'text_catalog_failed' : 'media_catalog_failed');
+    const provider = providers.find(p => p.id === w.providerId);
+    if (!provider) return true;
+    if (pinned === provider.id || data.model?.startsWith(provider.id + '/') ||
+        data.takeHistory?.some(take => take.providerId === provider.id) ||
+        provider.customModels?.some(m => m.id === data.model)) return true;
+    if (!provider.enabled || provider.credentialError) return false;
+    if (provider.kind === 'opendesign-account') return true;
+    if (provider.kind === 'openai-compatible') {
+      if (!provider.baseUrl?.trim()) return false;
+      if (modality !== 'video' && !requiresCompatibleKey(provider.id, provider.baseUrl)) return true;
+    }
+    return Boolean(provider.hasApiKey || provider.apiKey?.trim());
+  });
+}
+
 /**
  * Resolves an automatic fallback patch when a media node carries a template or external
  * model that is not supported by the current catalog:
@@ -168,6 +194,7 @@ export function resolveUnsupportedMediaFallback(
     providers: readonly ProviderConfig[];
     signedIn: boolean;
     referenceCount?: number;
+    warnings?: readonly ModelCatalogWarning[];
     /** When true (template import), also rebind bare/unpinned unsupported presets when AtlasCloud has no key. */
     allowAtlasCloudProvider?: boolean;
   },
@@ -177,6 +204,7 @@ export function resolveUnsupportedMediaFallback(
   if (!requested) return undefined;
   if (requested.startsWith('opendesign:')) return undefined;
   if (isNonAccountModelId(requested)) return undefined;
+  if (opts.warnings && catalogBlocksFallback(type, data, opts.providers, opts.warnings)) return;
   if (opts.providers.some(p => p.kind === 'openai-compatible' && requested.startsWith(`${p.id}/`))) return;
   if (data.takeHistory?.some(take => take.providerId === 'atlascloud')) return;
   if (data.providerId) {

@@ -31,6 +31,7 @@ export interface MediaProbeResult {
   durationSec: number;
   /** The container can outlast the picture (for example, a longer audio track). */
   videoDurationSec?: number;
+  rotation?: number;
   width: number;
   height: number;
   hasAudio: boolean;
@@ -250,7 +251,7 @@ function parseFrameRate(raw?: string): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-export async function probeMedia(filePath: string, signal?: AbortSignal, allowedFormats?: string): Promise<MediaProbeResult> {
+export async function probeMedia(filePath: string, signal?: AbortSignal, allowedFormats?: string, ignoreCoverArt = false): Promise<MediaProbeResult> {
   const { ffprobe } = await resolveMediaBinaries();
   if (!ffprobe) {
     throw new Error('ffprobe binary not found; set FFPROBE_PATH or install ffmpeg');
@@ -276,18 +277,18 @@ export async function probeMedia(filePath: string, signal?: AbortSignal, allowed
   const parsed = JSON.parse(stdout) as {
     format?: { duration?: string };
     streams?: Array<{
-      codec_type?: string;
-      codec_name?: string;
-      width?: number;
-      height?: number;
+      codec_type?: string; codec_name?: string;
+      side_data_list?: { rotation?: number }[];
+      width?: number; height?: number;
       avg_frame_rate?: string;
+      disposition?: { attached_pic?: number };
       r_frame_rate?: string;
       duration?: string;
     }>;
   };
 
   const streams = parsed.streams ?? [];
-  const videoStream = streams.find((s) => s.codec_type === 'video');
+  const videoStream = streams.find((s) => s.codec_type === 'video' && (!ignoreCoverArt || s.disposition?.attached_pic !== 1));
   const audioStream = streams.find((s) => s.codec_type === 'audio');
 
   const rawDuration =
@@ -296,21 +297,18 @@ export async function probeMedia(filePath: string, signal?: AbortSignal, allowed
     Number(audioStream?.duration) ||
     0;
 
-  const isStaticImage = IMAGE_EXTENSIONS.has(ext);
-  const durationSec = isStaticImage
-    ? 0
-    : Number.isFinite(rawDuration)
-      ? Number(rawDuration.toFixed(3))
-      : 0;
+  const durationSec = !IMAGE_EXTENSIONS.has(ext) && Number.isFinite(rawDuration)
+    ? Number(rawDuration.toFixed(3))
+    : 0;
 
   const videoDurationSec = Number(videoStream?.duration);
+  const rotation = videoStream?.side_data_list?.find(item => Number.isFinite(item.rotation))?.rotation;
   return {
     durationSec,
     ...(Number.isFinite(videoDurationSec) && videoDurationSec > 0 ? { videoDurationSec } : {}),
-    width: videoStream?.width ?? 0,
-    height: videoStream?.height ?? 0,
-    hasAudio: Boolean(audioStream),
-    hasVideo: Boolean(videoStream),
+    ...(rotation && { rotation }),
+    width: videoStream?.width ?? 0, height: videoStream?.height ?? 0,
+    hasAudio: Boolean(audioStream), hasVideo: Boolean(videoStream),
     videoCodec: videoStream?.codec_name,
     audioCodec: audioStream?.codec_name,
     fps: parseFrameRate(videoStream?.avg_frame_rate ?? videoStream?.r_frame_rate),
@@ -1624,21 +1622,7 @@ export async function extractVideoPosterFrame(
   }
 }
 
-export async function validateMp4Buffer(buffer: Buffer, ffmpeg: string, signal: AbortSignal): Promise<void> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'opentv-probe-'));
-  try {
-    const file = path.join(dir, 'output.mp4');
-    await writeFile(file, buffer);
-    await execFileAsync(ffmpeg, [
-      '-v', 'error', '-xerror', '-abort_on', 'empty_output', '-f', 'mov', '-i', file, '-map', '0:v:0', '-f', 'null', '-',
-    ], { signal, timeout: 60_000 });
-  } catch (cause) {
-    signal.throwIfAborted();
-    throw new Error('Downloaded an invalid video. FFmpeg could not decode the MP4.', { cause });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
+export { validateMp4Buffer, validateMp4File } from './validate-mp4.ts';
 
 export async function transcodeVideoBufferToMp4(
   inputBuffer: Buffer,

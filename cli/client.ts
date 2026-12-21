@@ -343,7 +343,7 @@ export class CliClient {
 
     const deps = this.getLocalDeps();
     const models: ModelDescriptor[] = await deps.providers.listModels();
-    return await reviewRun(deps.projectStore, projectId, canvasId, scope, revision, models, () => true);
+    return await reviewRun(deps.projectStore, projectId, canvasId, scope, revision, models, () => true, deps.providers);
   }
 
   async importProjectArchive(

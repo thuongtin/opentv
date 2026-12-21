@@ -57,9 +57,8 @@ describe('Desktop project shortcuts', () => {
     for (const key of ['n', 'o']) {
       const event = { ...ctrl, key };
       assert.equal(projectShortcut(event, body, preview, empty), null);
-      for (const selector of [
-        '[role="menu"]', '[role="listbox"]', '.otv-od-positioner', '.otv-picker-popover', '.otv-dock-popover',
-      ]) {
+      for (const selector of ['[role="menu"]', '[role="listbox"]', '.otv-od-positioner',
+        '.otv-picker-popover', '.otv-dock-popover', '.otv-mention-popover', '.otv-spawn-picker']) {
         let visible = true;
         const root = {
           querySelectorAll: (query: string) =>

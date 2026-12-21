@@ -121,3 +121,36 @@ test('source versions preserve extensions and do not overwrite an existing versi
   assert.deepEqual(rows.map(row => row.version), [2, undefined, 1, 2, 1]);
   assert.ok(rows.every((row, i) => row.asset === videos[i]));
 });
+
+test('OPEND-7634: invalid and audio outputs cannot hide a usable still or count as video', () => {
+  const shot = node('video', 1, 0, '  ', 'voice.wav');
+  shot.data.outputAssets![1].kind = 'audio';
+  const still = node('image', 2, 0, '', 'frame.png');
+  const plan = exportPlan([shot, still]);
+  assert.deepEqual(plan.sources.map(a => a.relativePath), ['frame.png']);
+  assert.equal(plan.duration, 3);
+  assert.equal(plan.missing, 1);
+  assert.deepEqual(exportPlan([shot]).sources, []);
+});
+
+test('missing dimensions fall back to the first exported shot, independent of node insertion order', () => {
+  const bottom = sizedNode('video', { aspectRatio: '16:9', x: 0 });
+  bottom.position.y = 400;
+  const top = sizedNode('video', { aspectRatio: '9:16', x: 50 });
+  assert.equal(resolveDefaultExportAspectRatio([bottom, top], '16:9'), '9:16');
+});
+
+test('the selected source order also controls aspect fallback for editor input assets', () => {
+  const first = node('editor', 0, 0);
+  const second = sizedNode('video', { aspectRatio: '16:9' });
+  first.data.aspectRatio = '4:3';
+  first.data.inputAssets = node('video', 1, 0, 'own').data.outputAssets;
+  const sources = [...first.data.inputAssets!, ...second.data.outputAssets!];
+  assert.equal(resolveDefaultExportAspectRatio([second, first], '9:16', sources), '4:3');
+});
+
+test('editor destinations follow canvas reading order without reordering the document', () => {
+  const editors = [node('editor', 0, 400), node('editor', 500, 5), node('editor', 30, 10)];
+  assert.deepEqual(exportPlan(editors).editors.map(n => n.id), ['editor30', 'editor500', 'editor0']);
+  assert.deepEqual(editors.map(n => n.id), ['editor0', 'editor500', 'editor30']);
+});

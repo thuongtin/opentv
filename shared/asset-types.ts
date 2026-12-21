@@ -16,6 +16,8 @@ export type AssetRole =
   | 'first_frame'
   | 'end_frame'
   | 'reference'
+  | 'ref_video'
+  | 'ref_audio'
   | 'character'
   | 'scene'
   | 'clip'

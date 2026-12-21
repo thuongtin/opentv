@@ -136,6 +136,7 @@ function checkCanvasAssets(
     const checkRef = (ref: AssetRef) => {
       if (!ref.sourceProjectId && !isExternalAssetUrl(ref.url)) check(ref.relativePath);
     };
+    check(data.imageMask?.relativePath);
     data.inputAssets?.forEach(checkRef);
     data.outputAssets?.forEach(checkRef);
     const stage = data.stage3d;
@@ -240,6 +241,7 @@ function collectCanvasReferencedPaths(canvas: CanvasDocument, out: Set<string>):
   };
   for (const node of canvas.nodes) {
     const data = node.data;
+    addIfSafe(data.imageMask?.relativePath);
     for (const ref of [...(data.inputAssets ?? []), ...(data.outputAssets ?? [])]) {
       if (!ref.sourceProjectId) addIfSafe(ref.relativePath);
     }
@@ -395,12 +397,8 @@ async function projectArchive(
       const inline = (ref: AssetRef) => inlineExternalRef(ref, {
         canvasId: normalized.id, canvasName: normalized.name, nodeId: node.id, nodeLabel: data.label,
       });
-      if (data.inputAssets) {
-        data.inputAssets = await Promise.all(data.inputAssets.map(inline));
-      }
-      if (data.outputAssets) {
-        data.outputAssets = await Promise.all(data.outputAssets.map(inline));
-      }
+      if (data.inputAssets) data.inputAssets = await Promise.all(data.inputAssets.map(inline));
+      if (data.outputAssets) data.outputAssets = await Promise.all(data.outputAssets.map(inline));
       if (data.editorTimeline?.clips) {
         const clips = await Promise.all(data.editorTimeline.clips.map(async (clip) => {
           if (!clip.sourceProjectId || !clip.assetPath) return clip;
@@ -435,9 +433,7 @@ async function projectArchive(
       updatedNodes.push({ ...node, data });
     }
     const processedCanvas: CanvasDocument = { ...normalized, nodes: updatedNodes };
-    if (mode === 'lightweight') {
-      collectCanvasReferencedPaths(processedCanvas, referencedPaths);
-    }
+    if (mode === 'lightweight') collectCanvasReferencedPaths(processedCanvas, referencedPaths);
     processedCanvases.push({ rel, canvas: processedCanvas });
     processedCanvasFiles.add(rel);
   }
@@ -501,6 +497,12 @@ async function projectArchive(
 
   const missingAssets: MissingArchiveAsset[] = [];
   for (const { rel, canvas } of processedCanvases) {
+    for (const { data } of canvas.nodes) {
+      const mask = data.imageMask;
+      if (!mask) continue;
+      const local = inlinedAssets.get(`${mask.sourceProjectId}:${mask.source}`);
+      data.imageMask = { ...mask, source: local?.targetRelPath ?? mask.source, sourceProjectId: undefined, route: '' };
+    }
     checkCanvasAssets(canvas, name => !!rootFolder.file(name), missingAssets);
     rootFolder.file(rel, serialize(canvas));
   }
@@ -618,6 +620,7 @@ async function parseArchiveZip(zip: ZipFile) {
         return copy;
       };
       const data = { ...node.data };
+      if (data.imageMask) data.imageMask = { ...data.imageMask, sourceProjectId: undefined, route: '' };
       if (data.inputAssets) data.inputAssets = data.inputAssets.map(clearRef);
       if (data.outputAssets) data.outputAssets = data.outputAssets.map(clearRef);
       if (data.editorTimeline?.clips) {
@@ -632,11 +635,8 @@ async function parseArchiveZip(zip: ZipFile) {
         data.editorTimeline = { ...data.editorTimeline, clips };
       }
       if (data.takeHistory) {
-        data.takeHistory = data.takeHistory.map((take) =>
-          take.outputAssets
-            ? { ...take, outputAssets: take.outputAssets.map(clearRef) }
-            : take,
-        );
+        data.takeHistory = data.takeHistory.map(take =>
+          take.outputAssets ? { ...take, outputAssets: take.outputAssets.map(clearRef) } : take);
       }
       return { ...node, data };
     }),

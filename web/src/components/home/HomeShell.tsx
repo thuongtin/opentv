@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { PortalContainer } from '../../productRoot';
 import { use, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import RiKanbanView from 'open-design-ui/icons/kanban-view';
@@ -250,7 +251,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
           ))}
 
           {!accountStatus?.signedIn && (
-            <Button
+            <LoginButton
               type="button"
               variant="primary"
               size="md"
@@ -262,7 +263,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
               onClick={() => void loginOpenDesign({ hookId: 'sidebar_signin' })}
             >
               <span>{t.app.signIn}</span>
-            </Button>
+            </LoginButton>
           )}
 
           <Divider hairline="subtle" className="my-1.5 otv-sidebar-divider" />
@@ -452,7 +453,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                   <span>{t.app.signOut}</span>
                 </Button>
               ) : (
-                <Button
+                <LoginButton
                   type="button"
                   variant="plain"
                   data-testid="sidebar-menu-signin-btn"
@@ -464,7 +465,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                 >
                   <RiLoginBoxLine size={14} aria-hidden="true" />
                   <span>{t.app.signIn}</span>
-                </Button>
+                </LoginButton>
               ))}
             </PopoverContent>
           </Popover>

@@ -39,16 +39,17 @@ after(() => rm(dir, { force: true, recursive: true }));
 
 async function fixture(opts: {
   handoff?: ScriptShot['handoff']; changedScene?: boolean; enabled?: boolean; frames?: boolean;
-  failedReview?: boolean; partial?: boolean;
+  failedReview?: boolean; partial?: boolean; videoModel?: string;
   retake?: 'accepted' | 'kept' | 'failed' | 'story' | 'empty';
   tracker?: OpenTvTracker;
+  videoCosts?: { initial: number; retake?: number };
 } = {}) {
   const store = new ProjectStore(dir);
   const { project, canvas } = await store.createProject({
     name: 'integration', tags: ['adaptation'],
     adaptationMeta: { sourceAnalysisId: 'source', sourceTitle: 'title', runId: 'test' },
   });
-  const videoModel = 'opendesign:magi-2', imageModel = 'opendesign:nano-banana-2';
+  const videoModel = opts.videoModel ?? 'opendesign:magi-2', imageModel = 'opendesign:nano-banana-2';
   const shots: ScriptShot[] = ids.map((id, i) => ({
     id: 's' + i, index: i + 1, title: '动作' + i, scene: '室内', sceneId: i && opts.changedScene ? 'hall' : 'room',
     characters: ['阿青'], handoff: i ? opts.handoff ?? 'continue' : 'reset',
@@ -96,7 +97,8 @@ async function fixture(opts: {
         await input.beforeDispatch?.();
       } else calls.push('video' + i);
       videos[i] = input;
-      return { model: videoModel, outputs: [{ buffer: clips[i], mimeType: 'video/mp4' }] };
+      const costUsd = input.idempotencyKey?.includes(':retake:') ? opts.videoCosts?.retake : opts.videoCosts?.initial;
+      return { model: videoModel, costUsd, outputs: [{ buffer: clips[i], mimeType: 'video/mp4' }] };
     },
     async generateImage(input) {
       calls.push('image' + (input.prompt.includes('构图1') ? 1 : 0));
@@ -120,7 +122,8 @@ async function fixture(opts: {
     assert.equal(result.job.status, 'completed', result.job.message);
     return result.canvas;
   };
-  return { run, calls, videos, reviews, graph, resolve: (file: string) => store.resolveAssetAbsolutePath(project.id, file) };
+  const selectVideo = (index: number) => executor.selectNodeTake(project.id, canvas.id, ids[1], index);
+  return { run, selectVideo, calls, videos, reviews, graph, resolve: (file: string) => store.resolveAssetAbsolutePath(project.id, file) };
 }
 
 test('same-camera text takes use the prior observed ending and localize review issues against actual clip durations', media, async () => {
@@ -241,4 +244,28 @@ test('an empty retake candidate keeps the charged cost and reports failure', med
   assert.equal(videos.length, 3);
   assert.equal(videos[2].arguments[1]?.estimated_cost_usd, 0.15);
   assert.equal(videos[2].arguments[1]?.outcome, 'failure');
+});
+
+test('an unpriced account retake never adds its own curated fallback', media, async () => {
+  const f = await fixture({ retake: 'accepted', videoModel: 'opendesign:doubao-seedance-2-5-260628' });
+  const canvas = await f.run([...ids, editorId]);
+  const video = canvas.nodes.find(n => n.id === ids[1])!.data;
+  assert.equal(video.activeTakeIndex, 1);
+  assert.equal(video.takeHistory?.[1].costUsd, undefined);
+  assert.equal(video.lastCostUsd, undefined);
+});
+
+test('accepted account retakes preserve the dispatch provider and restore unknown or zero cost on selection', media, async () => {
+  for (const retake of [undefined, 0]) {
+    const f = await fixture({ retake: 'accepted', videoCosts: { initial: 0.32, retake } });
+    const canvas = await f.run([...ids, editorId]);
+    const video = canvas.nodes.find(n => n.id === ids[1])!.data;
+    const editor = canvas.nodes.find(n => n.id === editorId)!.data;
+    assert.equal(video.providerId, undefined);
+    assert.equal(video.activeTakeIndex, 1);
+    assert.equal(video.takeHistory![1].providerId, 'opendesign-account');
+    assert.equal(editor.takeHistory![1].providerId, undefined);
+    assert.equal((await f.selectVideo(0)).node.data.lastCostUsd, 0.32);
+    assert.equal((await f.selectVideo(1)).node.data.lastCostUsd, retake);
+  }
 });

@@ -4,6 +4,9 @@ import dshTextErrors from './dsh-text-errors.json' with { type: 'json' };
 
 export type MediaLimit = 'video_concurrency_limit_exceeded' | 'tier_limit_exceeded' | 'rate_limited';
 
+// Keep credit parsing out of the mounted app's initial toast handling code.
+export { extractRequiredCredits, requiredCreditsLabel } from './required-credits.ts';
+
 export function mediaLimitMessage(code: string | undefined, zh: boolean) {
   switch (code) {
     case 'video_concurrency_limit_exceeded':

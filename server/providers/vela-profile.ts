@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { LoginError } from '../../shared/account-login.ts';
+import type { AccountLoginStatus } from '../../shared/account-login.ts';
 import { desktopEnvironment } from '../../shared/api-environment.ts';
 import type { AmrProfileEndpoints } from '../../shared/link-billing.ts';
 import type { AccountStatus } from '../../shared/types.ts';
@@ -42,7 +42,7 @@ export async function recoverEndpointMismatch<T>(
 export function buildEndpointMismatchAccountStatus(input: {
   connectorInstalled: boolean;
   loginFields?: Partial<AccountStatus>;
-  lastLoginError?: LoginError;
+  lastLoginError?: Pick<AccountLoginStatus, 'loginError' | 'loginCreateFailed'>;
   errorMessage: string;
 }): AccountStatus {
   const checkedAt = new Date().toISOString();
@@ -54,7 +54,7 @@ export function buildEndpointMismatchAccountStatus(input: {
     signedIn: false,
     connectorInstalled: input.connectorInstalled,
     checkedAt,
-    ...(input.lastLoginError ? { loginError: input.lastLoginError } : {}),
+    ...input.lastLoginError,
     error: input.errorMessage,
   };
 }

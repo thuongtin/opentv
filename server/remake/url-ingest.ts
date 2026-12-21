@@ -81,7 +81,13 @@ function unsafeUrl() {
   return new RemakeError(400, 'UNSAFE_URL', 'Provide a public HTTP or HTTPS video URL.');
 }
 
-export async function resolvePublicUrl(raw: string, resolve = lookup) {
+export function unsafeAddress(address: string) {
+  return isIP(address) === 4 ? blocked.check(address) :
+    isIP(address) !== 6 || !globalV6.check(address, 'ipv6') || blocked.check(address, 'ipv6');
+}
+
+// A proxy resolves domain names itself. Reject invalid hosts and private IP literals before handing it the URL.
+export function publicMediaTarget(raw: string) {
   let url: URL;
   try { url = new URL(raw); } catch { throw unsafeUrl(); }
   const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
@@ -91,12 +97,15 @@ export async function resolvePublicUrl(raw: string, resolve = lookup) {
   const port = Number(url.port);
   if (url.port && port !== 80 && port !== 443 && port < 1024) throw unsafeUrl();
   const family = isIP(host);
-  const addresses = family ? [{ address: host, family }] :
-    await resolve(host, { all: true, order: 'ipv4first' }).catch(() => { throw unsafeUrl(); });
-  if (!addresses.length || addresses.some(({ address }) =>
-    isIP(address) === 4 ? blocked.check(address) :
-      isIP(address) !== 6 || !globalV6.check(address, 'ipv6') || blocked.check(address, 'ipv6')
-  )) throw unsafeUrl();
+  if (family && unsafeAddress(host)) throw unsafeUrl();
+  return { url, host, family };
+}
+
+export async function resolvePublicUrl(raw: string, resolve = lookup) {
+  const { url, host, family } = publicMediaTarget(raw);
+  if (family) return { url, address: host };
+  const addresses = await resolve(host, { all: true, order: 'ipv4first' }).catch(() => { throw unsafeUrl(); });
+  if (!addresses.length || addresses.some(({ address }) => unsafeAddress(address))) throw unsafeUrl();
   return { url, address: addresses[0].address };
 }
 
@@ -105,7 +114,7 @@ export async function videoLinkCapabilities() {
 }
 
 // Pin each connection to a checked address. Keep the URL hostname for Host, TLS and SNI.
-function requestMedia(url: URL, address: string, signal: AbortSignal) {
+export function requestMedia(url: URL, address: string, signal: AbortSignal) {
   return new Promise<http.IncomingMessage>((resolve, reject) => {
     const client = url.protocol === 'https:' ? https : http;
     client.get(url, {

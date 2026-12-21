@@ -86,6 +86,20 @@ test('needsProviderSetupForNode allows OpenDesign signed-in users and configured
   assert.equal(needsProviderSetupForNode(imageNode, SIGNED_OUT, comfyReady, true), false);
 });
 
+test('Agnes video readiness requires a key and the selected official channel', () => {
+  const provider: ProviderConfig = { id: 'studio', name: 'Studio', kind: 'openai-compatible', enabled: true,
+    baseUrl: 'https://api.agnes-ai.cn/v1/', hasApiKey: true };
+  const node = makeNode('clip', 'video', { providerId: provider.id, model: 'agnes-video-2.5' });
+  const blocked = (changes: Partial<ProviderConfig>) => needsProviderSetupForNode(node, SIGNED_OUT, [{ ...provider, ...changes }], true);
+  assert.equal(blocked({}), false);
+  assert.equal(blocked({ baseUrl: 'https://apihub.agnes-ai.com/v1' }), false);
+  assert.equal(blocked({ hasApiKey: false }), true);
+  assert.equal(blocked({ id: 'another-channel' }), true);
+  for (const baseUrl of ['https://api.agnes-ai.cn.example/v1', 'https://api.agnes-ai.cn/proxy/v1', 'http://api.agnes-ai.cn/v1']) {
+    assert.equal(blocked({ baseUrl }), true);
+  }
+});
+
 test('needsProviderSetupForNode allows local MiniMax H3 video runs without remote keys', () => {
   const providersWithLocalH3: ProviderConfig[] = [
     ...UNCONFIGURED_PROVIDERS,
@@ -434,4 +448,107 @@ test('ProviderSetupModal blocks Escape and Cmd/Ctrl+, while home-launch resume i
   assert.ok(await page.$('[data-testid="provider-setup-modal"]'));
   await page.keyboard.press('Escape');
   await page.waitForSelector('[data-testid="provider-setup-modal"]', { hidden: true });
+});
+
+test('a compatible video catalog only unlocks the selected model on its own keyed provider', () => {
+  const provider: ProviderConfig = {
+    id: 'custom', name: 'Studio', enabled: true, hasApiKey: true, kind: 'openai-compatible', baseUrl: 'https://studio.example/v1',
+  };
+  const model: ModelDescriptor = {
+    id: 'clip', name: 'Clip', displayName: 'Clip', modality: 'video', providerId: provider.id,
+    providerKind: provider.kind, categories: ['TEXT-TO-VIDEO'], costTier: 'standard',
+  };
+  const node = makeNode('clip', 'video', { providerId: provider.id, model: model.id });
+  const blocked = (entry: ModelDescriptor, channel = provider) =>
+    needsProviderSetupForNode(node, SIGNED_OUT, [channel], true, [entry]);
+  assert.equal(blocked(model), false);
+  assert.equal(blocked({ ...model, modality: 'text' }), true);
+  assert.equal(blocked({ ...model, id: 'other' }), true);
+  assert.equal(blocked({ ...model, available: false }), true);
+  assert.equal(blocked(model, { ...provider, hasApiKey: false }), true);
+  assert.equal(blocked(model, { ...provider, id: 'other' }), true);
+  assert.equal(needsProviderSetupForWorkflow([node], undefined, SIGNED_OUT, [{ ...provider, customModels: [model] }], true), false);
+});
+
+test('an Agnes manual override or loaded disabled entry blocks a pinned video even with another provider', () => {
+  const provider: ProviderConfig = { id: 'studio', name: 'Studio', kind: 'openai-compatible', enabled: true,
+    baseUrl: 'https://api.agnes-ai.cn/v1', hasApiKey: true };
+  const model: ModelDescriptor = { id: 'agnes-video-2.5', name: 'Agnes', displayName: 'Agnes', modality: 'video',
+    providerId: provider.id, providerKind: provider.kind, categories: ['TEXT-TO-VIDEO'], costTier: 'standard' };
+  const node = makeNode('video', 'video', { providerId: provider.id, model: model.id });
+  const blocked = (models?: ModelDescriptor[], customModels?: ModelDescriptor[]) => needsProviderSetupForNode(
+    node, SIGNED_IN, [{ ...provider, customModels }, { ...provider, id: 'second' }], true, models);
+  assert.equal(blocked([model]), false);
+  assert.equal(blocked([{ ...model, available: false }]), true);
+  assert.equal(blocked([{ ...model, modality: 'text' }]), true);
+  assert.equal(blocked([model], [{ ...model, modality: 'text' }]), true);
+  assert.equal(blocked(undefined, [{ ...model, available: false }]), true);
+});
+
+test('native video names on a relay need an explicit Videos API declaration before discovery', () => {
+  const provider: ProviderConfig = { id: 'relay', name: 'Relay', kind: 'openai-compatible', enabled: true,
+    baseUrl: 'https://relay.example/v1', hasApiKey: true };
+  for (const id of ['agnes-video-2.5', 'doubao-seedance-1-5-pro']) {
+    const model: ModelDescriptor = { id, name: id, displayName: id, modality: 'video', providerId: provider.id,
+      providerKind: provider.kind, categories: ['TEXT-TO-VIDEO'], costTier: 'standard' };
+    const node = makeNode('video', 'video', { providerId: provider.id, model: id });
+    const blocked = () => needsProviderSetupForNode(node, SIGNED_OUT, [{ ...provider, customModels: [model] }], true);
+    assert.equal(blocked(), true);
+    model.compatible = { source: 'manual', protocol: 'openai-videos', declared: { protocol: 'openai-videos' } };
+    assert.equal(blocked(), false);
+  }
+});
+
+test('prefixed native video IDs stay ready before the pinned catalog loads', () => {
+  for (const [baseUrl, id] of [
+    ['https://api.agnes-ai.cn/v1', 'agnes-video-3.0-preview'],
+    ['https://ark.cn-beijing.volces.com/api/v3', 'doubao-seedance-1-5-pro-251215'],
+  ]) {
+    const provider: ProviderConfig = { id: 'studio', name: 'Studio', kind: 'openai-compatible', enabled: true, baseUrl, hasApiKey: true };
+    const node = makeNode('video', 'video', { providerId: provider.id, model: 'studio/' + id });
+    assert.equal(needsProviderSetupForNode(node, SIGNED_OUT, [provider], true), false);
+    node.data.model = 'other/' + id;
+    assert.equal(needsProviderSetupForNode(node, SIGNED_OUT, [provider], true), true);
+  }
+});
+
+for (const [baseUrl, id, protocol] of [
+  ['https://studio.example/v1', 'clip', 'openai-videos'],
+  ['https://api.agnes-ai.cn/v1', 'agnes-video-2.5', 'agnes-video'],
+] as const) {
+  test(`automatic protocol on a saved ${protocol} video stays ready before and after catalog sync`, () => {
+    const model: ModelDescriptor = {
+      id, name: id, displayName: id, modality: 'video', providerId: 'studio',
+      providerKind: 'openai-compatible', categories: [], costTier: 'standard',
+      compatible: { source: 'manual', protocol: 'unsupported', declared: { maxInputImages: 1 } },
+    };
+    const provider: ProviderConfig = { id: 'studio', name: 'Studio', kind: 'openai-compatible', baseUrl,
+      enabled: true, hasApiKey: true, customModels: [model] };
+    const node = makeNode('video', 'video', { providerId: provider.id, model: id });
+    const blocked = (models?: ModelDescriptor[]) => needsProviderSetupForNode(node, SIGNED_OUT, [provider], true, models);
+    assert.equal(blocked(), false);
+    assert.equal(needsProviderSetupForWorkflow([node], undefined, SIGNED_IN, [provider], true), false);
+    assert.equal(blocked([{ ...model, compatible: { source: 'catalog', protocol, declared: {} } }]), false);
+    assert.equal(blocked([{ ...model, available: false }]), true);
+    assert.equal(blocked([{ ...model, compatible: { source: 'catalog', protocol: 'unsupported', declared: {} } }]), true);
+    model.compatible!.declared.protocol = protocol === 'openai-videos' ? 'agnes-video' : 'openai-videos';
+    assert.equal(blocked(), true);
+    // Hand-written overrides may predate the nested declaration.
+    Object.assign(model, { compatible: { source: 'manual', protocol: 'unsupported' } });
+    assert.equal(blocked(), false);
+  });
+}
+
+test('a cached video result neither blocks a live model nor authorizes an unlisted generic sender', () => {
+  const model: ModelDescriptor = {
+    id: 'clip', name: 'clip', displayName: 'clip', modality: 'video', providerId: 'studio',
+    providerKind: 'openai-compatible', categories: [], costTier: 'standard',
+    compatible: { source: 'catalog', protocol: 'openai-videos', declared: {} },
+  };
+  const provider: ProviderConfig = { id: 'studio', name: 'Studio', kind: 'openai-compatible', baseUrl: 'https://studio.example/v1',
+    enabled: true, hasApiKey: true, customModels: [model] };
+  const node = makeNode('video', 'video', { providerId: provider.id, model: model.id });
+  assert.equal(needsProviderSetupForNode(node, SIGNED_OUT, [provider], true), true);
+  provider.customModels = [{ ...model, available: false }];
+  assert.equal(needsProviderSetupForNode(node, SIGNED_OUT, [provider], true, [model]), false);
 });

@@ -1,3 +1,4 @@
+import { localImageFetch } from './local-image.ts';
 import { localResponseError } from './local-diagnostics.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ProviderConfig, ProviderTestResult } from '../../shared/types.ts';
@@ -499,19 +500,12 @@ export async function generateViaTelaImage(
   }
 
   await opts.onProgress?.(hasRefs ? 'Editing image via Tela server...' : 'Generating image via Tela server...');
-  const res = await fetch(endpoint, {
+  const res = await localImageFetch(endpoint, {
     method: 'POST',
     headers: buildHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
     signal: withTimeout(opts.signal, 120_000),
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => {
-      // fail-open: response body is diagnostic-only when throwing HTTP error
-      return '';
-    });
-    throw localResponseError(res.status, `Tela image request failed (HTTP ${res.status}): ${errText.slice(0, 300)}`);
-  }
 
   const json = (await res.json()) as { data?: Array<{ b64_json?: string; url?: string }> };
   const outputs: TelaMediaOutput[] = [];

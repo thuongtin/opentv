@@ -310,6 +310,8 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - `node_type`: `'text' | 'script' | 'director' | 'image' | 'video' | 'audio' | 'editor' | 'stage3d'`
   - 以下字段仅终态上报。`task_id` 为最后一次接受的 OpenDesign 媒体任务 ID（1–120 位英数字、下划线、连字符），`task_id_source=platform`。无合法上游 ID 时用本次 `generation_id`，`task_id_source=local`。不上传自定义接口返回的预测 ID。
   - 仅 `billing_route=local` 且已识别引擎时记录 `local_engine`（`h3c`、`h3-ncnn`、`comfyui`、`freevideo`、`sglang`、`tela`）。预检也能识别引擎，该字段不代表已启动进程。仅本地 `outcome=failure` 记录 `local_failure_source`，按失败操作区分 `weights`、`executable`、`input`、`output`、`backend_route`（后端接口返回 404/405，不能据此断定缺路由）、`backend_response`、`unsupported`、`unknown`。沿用原 `error_category`。本地 HTTP 失败记录已知状态，输入和输出下载优先按资源标记。结构化错误码 `LOCAL_OUTPUT_INVALID` 归入 `output`，不匹配消息文本。新字段均不含路径、响应正文、模型名、设备标识或凭据。
+  - 本地 H3 生图额外区分四个 `local_failure_source`。引擎未启用、仍在加载或返回 503 记 `engine_not_ready`，仅支持视频、缺少生图节点、接口明确不允许 POST 或提交返回 404/405 记 `endpoint_unsupported`，提交返回 400/422 或 ComfyUI 明确拒绝工作流记 `invalid_request`，连接失败记 `connection_failed`。这四类分别使用 `local_image_` 加来源作为错误码。连接失败归为 `network`，503 归为 `server_error`，其余归为 `validation`。仅提交和探测失败保留实际 HTTP 错误状态，未观测到错误状态记 0。旧服务不提供可选探测接口时，仍以实际提交结果为准。取消与超时沿用原分类。
+  - Sculta 构建和渲染仅在失败时记录 `failure_stage=build | render | save`，从开始持久化文件到登记素材均为 `save`。按结构化错误码记录 `failure_reason=missing_input | engine_unavailable | unsupported | process | invalid_output | disk_full | permission | missing_file | other`，不解析脚本、日志或异常文本。
   - `http_status` 为结构化 HTTP 错误码或最后观测的 OpenDesign 媒体提交/轮询或主文本生成接口（含 AtlasCloud）状态码，未观测取 0。辅助审片不覆盖生成状态，图片提交重试前取消仍保留已观测的 503。HTTP 成功不等于生成成功，业务成功率用 `outcome`。`requeue_429_count` 只累计平台视频并发 429 确认重新入队的次数，排队通知、轮询重试及直接失败不计。
   - `t1_ms` 准备与上传、`t2_ms` 等待视频并发位、`t3_ms` 媒体提交、`t4_ms` 生成与轮询、`t5_ms` 结果下载与保存。使用单调时钟，各阶段多次进入累加，未进入记 0。无法拆分的直接调用计入 T4。五项取整之和为 `duration_ms`，终点为本次业务终态。
   - `model`: 归一化模型 ID（自定义供应商归一 `'custom_model'`，Sculta 固定 `'sculta-3d'`）；`model_provider`: 白名单供应商 ID（自定义 ID 按已解析的类型归类，`local-video` 记为 `local-minimax-h3`，`opendesign-account`、`openai-compatible` 等白名单类型沿用类型名，未知类型记为 `custom_byok`。Sculta 为 `'sculta'`）
@@ -324,9 +326,12 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - `work_id`: 项目 ID；`chat_id` / `turn_id`: 仅 Agent 触发时附带；`caller`: `'ui' | 'agent' | 'external_mcp'`
   - `total_nodes` / `executed_nodes` / `succeeded_nodes` / `failed_nodes` / `cancelled_nodes`: 节点计数明细
   - `duration_ms`: 整数毫秒；`outcome`: `'success' | 'failure' | 'cancelled'`；`error_category`: 仅非 `success` 时上报
+  - 仅失败记录 `failure_stage=preflight | prepare | queue | submit | generate | save | workflow`。整图供应商预检失败记 `preflight`，无对应节点的工作流异常记 `workflow`。节点异常沿用该次生成最后所处的阶段，并附 `failed_node_type`（同上方节点类型枚举）和已开始执行时的 `failed_generation_id`（本地生成的 UUID，可关联 `generation_finished`）。继续执行的批次取首个失败，因失败停止的批次取导致停止的节点。成功和取消省略这些字段。
+  - 失败的 `failure_reason` 只允许上述 Sculta 原因和四个本地生图来源，无已知结构化原因记 `other`。原有 `error_category` 与计数口径保留。禁止上传节点 ID、标签、供应商响应和原始错误。
 - **`export_started` / `export_finished`**
   - `export_id` 为每次执行独立生成的 UUID，用于关联同一导出的开始与结束。排队未执行不计。仅终态包含耗时、结果、片段、字幕和错误字段。
   - `work_id`: 项目 ID；`export_kind`: `'video_stitch' | 'project_zip'`；`format`: `'mp4' | 'zip'`；`caller`: `'ui' | 'agent' | 'external_mcp'`
+  - 界面拦下的空画面不提交导出。服务端复查时间线、已连接上游、指定路径或整画布时，缺少可合成画面的请求以 `clip_count=0` 和 `error_category=validation` 结束。
   - 覆盖完整 `POST .../stitch`（含 pre-stitch 校验失败）、`POST .../export`、Remake 成片拼接与自动补拍重拼，以及 MCP 导出/合成。
   - `duration_ms`: 整数毫秒；`outcome`: `'success' | 'failure' | 'cancelled'`；`clip_count` / `has_subtitles`（仅 `video_stitch`）；`error_category`: 仅非 `success` 时上报
 - **`turn_finished`**

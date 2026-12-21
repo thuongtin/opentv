@@ -1,3 +1,5 @@
+import { operationFailure } from '../server/workflows/http-jobs.ts';
+import { formatUserError } from '../web/src/utils/errorDisplay.ts';
 import { localDiagnostics } from '../server/providers/local-diagnostics.ts';
 import { generateLocalVideo, testLocalVideoConnection } from '../server/providers/local-video.ts';
 import { getLocalH3LaunchStatus, startLocalH3 } from '../server/providers/h3-install.ts';
@@ -34,7 +36,8 @@ for (const engine of ['h3c', 'h3-ncnn']) {
     let dispatched = false;
     for (const model of ['local-h3-image', 'local/minimax-h3-image', 'local/h3-image']) {
       await assert.rejects(service.generateImage({ model, prompt: 'test', providerId: provider.id,
-        beforeDispatch: async () => { dispatched = true; } }), /does not support image/);
+        beforeDispatch: async () => { dispatched = true; } }),
+        { message: "This endpoint doesn't support images. Switch to an engine that does." });
     }
     assert.equal(dispatched, false);
   });
@@ -62,7 +65,7 @@ test('local aliases never reach a cloud catalog, even with a stale hint', async 
 
 test('concurrent local image and video failures retain actual HTTP status and engine', async t => {
   t.mock.method(globalThis, 'fetch', async (url: string) =>
-    new Response('Not Found synthetic-private', { status: url.endsWith('/prompt') ? 400 : 404 }));
+    url.includes('/object_info') ? Response.json({ MiniMaxH3ImageGenerate: {} }) : new Response('Not Found synthetic-private', { status: url.endsWith('/prompt') ? 400 : 404 }));
   await Promise.all(['comfyui', 'sglang'].map(async engine => {
     const { service } = await fixture(t, engine);
     const image = engine === 'comfyui';
@@ -81,8 +84,8 @@ test('concurrent local image and video failures retain actual HTTP status and en
     });
     assert.equal(props.http_status, image ? 400 : 404);
     assert.equal(props.local_engine, engine);
-    assert.equal(props.local_failure_source, image ? 'backend_response' : 'backend_route');
-    assert.equal(props.error_category, 'not_found');
+    assert.equal(props.local_failure_source, image ? 'invalid_request' : 'backend_route');
+    assert.equal(props.error_category, image ? 'validation' : 'not_found');
     assert.ok(!JSON.stringify(props).includes('synthetic-private'));
   }));
 });
@@ -273,9 +276,14 @@ test('a saved alias never silently switches to another server', async t => {
   await assert.rejects(service.resolveModel(model, 'image'), /Ambiguous/);
   await service.upsertProvider({ ...provider, id: 'retired', enabled: false });
   for (const id of ['retired', 'removed']) {
-    await assert.rejects(service.generateImage({ model, providerId: id, prompt: 'synthetic' }), /disabled|unavailable/);
-    await assert.rejects(service.resolveNodeModelBinding({ nodeType: 'image', model, providerId: id }), /disabled|unavailable/);
+    const expected = id === 'retired' ? { code: 'local_image_engine_not_ready' } : /disabled|unavailable/;
+    await assert.rejects(service.generateImage({ model, providerId: id, prompt: 'synthetic' }), expected);
+    await assert.rejects(service.resolveNodeModelBinding({ nodeType: 'image', model, providerId: id }), expected);
   }
+  await service.upsertProvider({ ...provider, id: 'retired', enabled: false,
+    customModels: [{ ...compatible.customModels[0], providerId: 'retired', providerKind: 'local-video' }] });
+  await assert.rejects(service.generateImage({ model, providerId: 'retired', prompt: 'synthetic' }),
+    { name: 'MissingProviderCredentialsError' });
   assert.deepEqual(requests, ['localhost:1234', 'localhost:1234']);
 });
 
@@ -415,6 +423,7 @@ test('an unbound local path uses its exact registered owner across engines', asy
   await service.upsertProvider(owner);
   const calls: string[][] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'OPTIONS' || init.method === 'GET') return new Response(null);
     calls.push([new URL(url).host, JSON.parse(String(init.body)).model]);
     return Response.json({ data: [{ b64_json: 'AQID' }] });
   });
@@ -426,4 +435,116 @@ test('an unbound local path uses its exact registered owner across engines', asy
   await service.upsertProvider({ ...owner, id: 'third' });
   await assert.rejects(service.generateImage({ model, prompt: 'test' }), /Ambiguous/);
   assert.equal(calls.length, 2);
+});
+
+for (const [engine, scenario, source, status, category] of [
+  ['freevideo', 'disabled', 'engine_not_ready', 0, 'validation'],
+  ['comfyui', 'bound-disabled', 'engine_not_ready', 0, 'validation'],
+  ['h3c', 'video-only', 'endpoint_unsupported', 0, 'validation'],
+  ['comfyui', 'missing-node', 'endpoint_unsupported', 0, 'validation'],
+  ['sglang', 'loading', 'engine_not_ready', 0, 'validation'],
+  ['freevideo', 'warming', 'engine_not_ready', 503, 'server_error'],
+  ['sglang', 'no-post', 'endpoint_unsupported', 0, 'validation'],
+  ['sglang', 'disconnected', 'connection_failed', 0, 'network'],
+  ['tela', 'submit-disconnected', 'connection_failed', 0, 'network'],
+  ['tela', 'missing-route', 'endpoint_unsupported', 404, 'validation'],
+  ['comfyui', 'bad-request', 'invalid_request', 400, 'validation'],
+] as const) {
+  test('local H3 image diagnoses ' + scenario + ' without forwarding backend content', async t => {
+    const { service } = await fixture(t, engine, !scenario.endsWith('disabled'));
+    const tracker = new OpenTvTracker({ spmA: null });
+    const capture = t.mock.method(tracker, 'capture');
+    const trace = new GenerationTrace(tracker, { nodeType: 'image' });
+    let dispatched = 0, submissions = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      if (scenario === 'disconnected') throw new TypeError('private connection detail');
+      if (scenario === 'loading') return Response.json({ ready: false });
+      if (scenario === 'warming') return new Response(null, { status: 503 });
+      if (url.endsWith('/models')) return Response.json({ data: [] });
+      if (url.endsWith('/health') || url.endsWith('/system_stats')) return new Response(null);
+      if (init.method === 'OPTIONS') return new Response(null, { headers: { Allow: scenario === 'no-post' ? 'GET' : 'POST' } });
+      if (url.includes('/object_info')) return Response.json(scenario === 'missing-node' ? {} : { MiniMaxH3ImageGenerate: {} });
+      submissions++;
+      if (scenario === 'submit-disconnected') throw new TypeError('private connection detail');
+      return new Response('Not Found private prompt', { status: status || 400 });
+    });
+    await trace.run(async () => {
+      await assert.rejects(service.generateImage({
+        providerId: scenario === 'bound-disabled' ? 'local-minimax-h3' : undefined,
+        prompt: 'private prompt', model: 'local/minimax-h3-image', beforeDispatch: async () => { dispatched++; },
+      }), error => {
+        assert.ok(error instanceof Error);
+        trace.finish({ outcome: 'failure', error });
+        const code = 'local_image_' + source;
+        assert.equal((error as { code?: string }).code, code);
+        assert.doesNotMatch(error.message, /private/);
+        assert.deepEqual(operationFailure(error), { status: 400, code });
+        const localized = formatUserError(error, 'zh-CN');
+        assert.notEqual(localized, error.message);
+        assert.equal(formatUserError(error.message, 'en-US'), error.message);
+        assert.equal(formatUserError(localized, 'zh-CN'), localized);
+        return true;
+      });
+    });
+    const expected = ['bad-request', 'submit-disconnected', 'missing-route'].includes(scenario) ? 1 : 0;
+    assert.equal(dispatched, expected);
+    assert.equal(submissions, expected);
+    const props = capture.mock.calls.at(-1)!.arguments[1]!;
+    assert.equal(props.local_failure_source, source);
+    assert.equal(props.http_status, status);
+    assert.equal(props.error_category, category);
+    assert.doesNotMatch(JSON.stringify(props), /private/);
+  });
+}
+
+test('workflow preflight rejects missing H3 image support before submitting any sibling', async t => {
+  const { createWorkflowProviderAdapter } = await import('../server/providers/store.ts');
+  const { ProjectStore } = await import('../server/projects/store.ts');
+  const { WorkflowExecutor } = await import('../server/workflows/executor.ts');
+  const { service } = await fixture(t, 'comfyui');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'h3-workflow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({ name: 'fixture' });
+  for (const type of ['text', 'image'] as const) {
+    await store.addNode(project.id, canvas.id, { type, data: {
+      prompt: 'private', ...(type === 'image' ? { model: 'local/h3-image', providerId: 'local-minimax-h3' } : {}),
+    } });
+  }
+  const tracker = new OpenTvTracker({ spmA: null });
+  const capture = t.mock.method(tracker, 'capture');
+  const executor = new WorkflowExecutor(store, createWorkflowProviderAdapter(service), {}, tracker);
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push(init.method + ' ' + new URL(url).pathname);
+    return Response.json({});
+  });
+  await assert.rejects(executor.runWorkflow(project.id, canvas.id, { all: true }), { code: 'local_image_endpoint_unsupported' });
+  assert.deepEqual(calls, ['GET /system_stats', 'GET /object_info/MiniMaxH3ImageGenerate']);
+  assert.deepEqual(capture.mock.calls.map(call => call.arguments[0]), ['workflow_run_finished']);
+  assert.partialDeepStrictEqual(capture.mock.calls[0].arguments[1], {
+    failure_stage: 'preflight', failure_reason: 'endpoint_unsupported', executed_nodes: 0,
+  });
+});
+
+test('optional discovery can be absent and cancellation during preflight never dispatches', async t => {
+  const { service } = await fixture(t, 'sglang');
+  const controller = new AbortController();
+  let submits = 0, dispatches = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      submits++;
+      return Response.json({ data: [{ b64_json: 'AQID' }] });
+    }
+    if (submits) controller.abort();
+    assert.equal(init.body, undefined);
+    return new Response(null, { status: 404 });
+  });
+  const run = () => service.generateImage({
+    prompt: 'still', model: 'local/minimax-h3-image', signal: controller.signal, beforeDispatch: async () => { dispatches++; },
+  });
+  assert.equal((await run()).outputs.length, 1);
+  await assert.rejects(run(), { name: 'AbortError' });
+  assert.equal(submits, 1);
+  assert.equal(dispatches, 1);
 });

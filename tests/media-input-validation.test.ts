@@ -796,6 +796,8 @@ describe('OPEND-7239: media input preflight blocks empty and corrupt files befor
     const largeExifPath = path.join(dir, 'large-exif.jpg');
     await writeFile(largeExifPath, largeExifJpg);
     assert.equal((await validateMediaFile(largeExifPath, 'image')).ok, true, 'valid large-EXIF JPEG must pass');
+    assert.equal((await validateMediaFile(largeExifPath, 'image', { selfContained: true })).ok, true);
+    await validateProviderMediaInput(largeExifJpg, 'image', { selfContained: true });
   });
 
   it('requires an outer JPEG EOI instead of accepting FF D9 inside metadata segments', async (t) => {

@@ -25,26 +25,17 @@ function validPair(width: number, height: number): ImageDimensions | undefined {
   return isValidDimensions(width, height) ? { width, height } : undefined;
 }
 
-function parseExifOrientation(segment: Uint8Array): number | undefined {
-  // Expected: "Exif\0\0" + TIFF header ("II" or "MM", 42, IFD0 offset)
-  if (segment.length < 14) return undefined;
-  if (
-    segment[0] !== 0x45 ||
-    segment[1] !== 0x78 ||
-    segment[2] !== 0x69 ||
-    segment[3] !== 0x66 ||
-    segment[4] !== 0x00 ||
-    segment[5] !== 0x00
-  ) {
-    return undefined;
-  }
-  const tiffStart = 6;
+function parseExifOrientation(segment: Uint8Array, allowBareTiff = false): number | undefined {
+  const prefixed = segment.length >= 6 && segment[0] === 0x45 && segment[1] === 0x78 &&
+    segment[2] === 0x69 && segment[3] === 0x66 && segment[4] === 0 && segment[5] === 0;
+  if (!prefixed && !allowBareTiff) return undefined;
+  const tiffStart = prefixed ? 6 : 0;
+  if (segment.length < tiffStart + 8) return undefined;
   const littleEndian = segment[tiffStart] === 0x49 && segment[tiffStart + 1] === 0x49;
   const bigEndian = segment[tiffStart] === 0x4d && segment[tiffStart + 1] === 0x4d;
   if (!littleEndian && !bigEndian) return undefined;
 
   const view = new DataView(segment.buffer, segment.byteOffset + tiffStart, segment.byteLength - tiffStart);
-  if (view.byteLength < 8) return undefined;
   if (view.getUint16(2, littleEndian) !== 42) return undefined;
 
   const ifdOffset = view.getUint32(4, littleEndian);
@@ -66,7 +57,30 @@ function parseExifOrientation(segment: Uint8Array): number | undefined {
   return undefined;
 }
 
-function probePng(buf: Uint8Array, view: DataView): ImageDimensions | undefined {
+function orientedDimensions(width: number, height: number, orientation?: number) {
+  return orientation !== undefined && orientation >= 5 && orientation <= 8
+    ? validPair(height, width) : validPair(width, height);
+}
+
+function chunkOrientation(buf: Uint8Array, view: DataView, format: 'PNG' | 'WebP') {
+  const png = format === 'PNG';
+  const exifTag = png ? 0x65584966 : 0x45584946; // eXIf in PNG, EXIF in RIFF.
+  let offset = png ? 8 : 12;
+  while (offset + 8 <= buf.length) {
+    const tag = view.getUint32(offset + (png ? 4 : 0));
+    const length = view.getUint32(offset + (png ? 0 : 4), !png);
+    const end = offset + 8 + length;
+    // PNG chunks end in a CRC. RIFF chunks are padded to even lengths.
+    const next = end + (png ? 4 : length % 2);
+    if (next > buf.length || (png && tag === 0x49454e44)) break;
+    if (tag === exifTag) {
+      return parseExifOrientation(buf.subarray(offset + 8, end), true);
+    }
+    offset = next;
+  }
+}
+
+function probePng(buf: Uint8Array, view: DataView, orient: boolean): ImageDimensions | undefined {
   if (buf.length < 24) return undefined;
   if (
     buf[0] !== 0x89 ||
@@ -83,7 +97,7 @@ function probePng(buf: Uint8Array, view: DataView): ImageDimensions | undefined 
   if (buf[12] !== 0x49 || buf[13] !== 0x48 || buf[14] !== 0x44 || buf[15] !== 0x52) {
     return undefined;
   }
-  return validPair(view.getUint32(16, false), view.getUint32(20, false));
+  return orientedDimensions(view.getUint32(16), view.getUint32(20), orient ? chunkOrientation(buf, view, 'PNG') : undefined);
 }
 
 function probeGif(buf: Uint8Array, view: DataView): ImageDimensions | undefined {
@@ -101,7 +115,7 @@ function probeGif(buf: Uint8Array, view: DataView): ImageDimensions | undefined 
   return validPair(view.getUint16(6, true), view.getUint16(8, true));
 }
 
-function probeWebp(buf: Uint8Array, view: DataView): ImageDimensions | undefined {
+function probeWebp(buf: Uint8Array, view: DataView, orient: boolean): ImageDimensions | undefined {
   if (buf.length < 25) return undefined;
   if (
     buf[0] !== 0x52 ||
@@ -136,7 +150,7 @@ function probeWebp(buf: Uint8Array, view: DataView): ImageDimensions | undefined
     if (buf.length < 30) return undefined;
     const width = 1 + (buf[24]! | (buf[25]! << 8) | (buf[26]! << 16));
     const height = 1 + (buf[27]! | (buf[28]! << 8) | (buf[29]! << 16));
-    return validPair(width, height);
+    return orientedDimensions(width, height, orient && (buf[20] & 8) ? chunkOrientation(buf, view, 'WebP') : undefined);
   }
   return undefined;
 }
@@ -153,7 +167,7 @@ function probeBmp(buf: Uint8Array, view: DataView): ImageDimensions | undefined 
   return undefined;
 }
 
-function probeJpeg(buf: Uint8Array, view: DataView): ImageDimensions | undefined {
+function probeJpeg(buf: Uint8Array, view: DataView, orient: boolean): ImageDimensions | undefined {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return undefined;
   let offset = 2;
   let exifOrientation: number | undefined;
@@ -192,10 +206,7 @@ function probeJpeg(buf: Uint8Array, view: DataView): ImageDimensions | undefined
       if (segLen < 7 || offset + 7 > buf.length) break;
       const codedHeight = view.getUint16(offset + 3, false);
       const codedWidth = view.getUint16(offset + 5, false);
-      const swapsAxes = exifOrientation !== undefined && exifOrientation >= 5 && exifOrientation <= 8;
-      return swapsAxes
-        ? validPair(codedHeight, codedWidth)
-        : validPair(codedWidth, codedHeight);
+      return orientedDimensions(codedWidth, codedHeight, orient ? exifOrientation : undefined);
     }
 
     offset += segLen;
@@ -203,14 +214,14 @@ function probeJpeg(buf: Uint8Array, view: DataView): ImageDimensions | undefined
   return undefined;
 }
 
-export function probeImageBufferDimensions(buffer: Uint8Array | Buffer): ImageDimensions | undefined {
+export function probeImageBufferDimensions(buffer: Uint8Array | Buffer, orient = true): ImageDimensions | undefined {
   if (!buffer || buffer.byteLength < 4) return undefined;
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return (
-    probePng(bytes, view) ??
-    probeJpeg(bytes, view) ??
-    probeWebp(bytes, view) ??
+    probePng(bytes, view, orient) ??
+    probeJpeg(bytes, view, orient) ??
+    probeWebp(bytes, view, orient) ??
     probeGif(bytes, view) ??
     probeBmp(bytes, view)
   );

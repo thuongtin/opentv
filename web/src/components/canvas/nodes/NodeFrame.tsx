@@ -1,3 +1,4 @@
+import { LoginButton } from '../../common/LoginButton';
 import { mediaLimitMessage, sanitizeUserErrorMessage } from '@shared/media-limit';
 import { displayNodeLabel } from '@/utils/nodeVisuals';
 import { animateSpinner } from '@/utils/animateSpinner';
@@ -20,6 +21,7 @@ import {
 import { validateCanvasNodeMediaHealth } from '@shared/node-validation';
 import { isOpenDesignVideoDownloadError } from '@shared/video-download-error';
 import type { CanvasNodeData, NodeType } from '@shared/types';
+import { localImageMessage } from '@/i18n/local-image';
 import { membership } from '@/i18n/membership';
 import { isPaidMultimodalPlan, nodeErrorHookId } from '@/utils/monetization';
 import { planLabel, useAppStore } from '@/store/useAppStore';
@@ -32,6 +34,7 @@ import { NodeGenerationOverlay } from '../../common/LoadingStates';
 import { focusCanvasNode, getNodeTypeIcon } from '../../drawers/NodeListDrawer';
 import { useCanvasInteraction } from '../CanvasInteractionContext';
 import { useNodeRunAvailability } from '../useMissingAccountModel';
+import { NodeBalanceCost } from '../NodeBalanceCost';
 import { NodeActions } from './NodeActions';
 import { RecoverableMedia } from './RecoverableMedia';
 
@@ -148,7 +151,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
     ? membership[locale].tierFailure
     : isVideoDownloadFailure
       ? sanitizeUserErrorMessage(data.errorMessage, isZh)
-      : mediaLimitMessage(data.errorCode, isZh) ?? sanitizeUserErrorMessage(data.errorMessage, isZh);
+      : mediaLimitMessage(data.errorCode, isZh) ?? localImageMessage(data.errorMessage, locale) ?? sanitizeUserErrorMessage(data.errorMessage, isZh);
   const rejectedInput = isError && !data.errorCode && (nodeType === 'video' || nodeType === 'image') &&
     !!errorMessage && isContentSafetyError(errorMessage);
   const hasOpenOrder = useAppStore(s => rejectedInput && nodeType === 'video' &&
@@ -162,15 +165,16 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
     () => ({ id, type: nodeType, position: { x: 0, y: 0 }, data }),
     [id, nodeType, data],
   );
+  const models = useAppStore(s => s.models);
   const modelAvailability = useNodeRunAvailability(nodeSnapshot);
   const mediaIssue = useMemo(
     () =>
       validateCanvasNodeMediaHealth(activeCanvas, nodeSnapshot, {
         locale,
         entities: activeEntities,
-        mediaHealth: canvasMediaHealth,
+        models, mediaHealth: canvasMediaHealth,
       }),
-    [activeCanvas, nodeSnapshot, locale, activeEntities, canvasMediaHealth],
+    [activeCanvas, nodeSnapshot, locale, activeEntities, models, canvasMediaHealth],
   );
   const runDisabledReason = !modelAvailability.ready
     ? modelAvailability.reason
@@ -483,7 +487,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
             : isOtherWorkspaceTierFailure
               ? errorMessage
               : mediaLimitErr ??
-                formatUserError(errorMessage || errorSummary, isZh ? 'zh-CN' : 'en-US', {
+                formatUserError(errorMessage || errorSummary, locale, {
                   errorCode: data.errorCode,
                   context: 'node',
                 });
@@ -494,6 +498,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
               <RiErrorWarningLine size={12} className="otv-node-error-icon" />
               <span className="otv-node-error-summary">{displayError}</span>
             </div>
+            {errorHookId === 'node_402_topup' && <NodeBalanceCost node={nodeSnapshot} />}
             {rejectedInput && !hasOpenOrder && (
               <Button
                 type="button"
@@ -556,7 +561,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
                   </AttributedOutboundLink>
                 )}
                 {data.errorCode === 'auth_expired' && (
-                  <Button
+                  <LoginButton
                     type="button"
                     variant="primary"
                     size="sm"
@@ -566,7 +571,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
                     onClick={() => void loginOpenDesign({ hookId: 'session_expired_401', entryId: errorEntryId })}
                   >
                     <span>{isZh ? '重新登录' : 'Sign in again'}</span>
-                  </Button>
+                  </LoginButton>
                 )}
                 {data.errorCode !== 'auth_expired' && (
                   <Button

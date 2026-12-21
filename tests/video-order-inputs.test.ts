@@ -70,3 +70,12 @@ test('video order inputs: older orders without a key only compare an explicit mo
   const magi = film({ model: 'opendesign:magi-2' });
   assert.equal(videoOrderInputsChanged(legacy, project, canvasWith(magi), magi), true);
 });
+
+test('a legacy keyless AtlasCloud selection with a platform receipt is unchanged', () => {
+  const node = film({ providerId: 'atlascloud' });
+  const order = orderFor(node);
+  order.take.providerId = 'opendesign-account';
+  assert.equal(order.inputKey, '["seedance-2-5-flash","image-to-video",5,"720p","9:16",[["","image","assets/frame-1.png"]],false]');
+  assert.equal(videoOrderInputsChanged(order, project, canvasWith(node), node), false);
+  assert.equal(videoOrderInputsChanged({ take: order.take }, project, canvasWith(node), node), false);
+});

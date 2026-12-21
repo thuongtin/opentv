@@ -608,3 +608,57 @@
   padding: var(--od-space-4) var(--od-space-8);
   color: var(--otv-text-2);
 }
+
+.otv-param-dock [data-run-input] {
+  outline: 2px solid var(--otv-danger);
+  outline-offset: -2px;
+  border-radius: var(--od-radius-md);
+  background: var(--otv-danger-soft);
+}
+
+.otv-param-dock [data-run-input="prompt"] {
+  padding: var(--od-space-4) var(--od-space-6);
+}
+
+.otv-param-dock button[data-run-input] {
+  flex-shrink: 0;
+}
+
+.otv-frame-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--od-space-2);
+  flex-shrink: 0;
+  max-width: 55%;
+}
+
+.otv-frame-switch small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--otv-text-2);
+  font-size: var(--od-text-step-10);
+}
+
+.otv-visual-dock:has(.otv-model-alternative) {
+  height: 258px;
+}
+
+.otv-model-alternative {
+  overflow-wrap: anywhere;
+}
+
+.otv-visual-dock:has(.otv-model-alternative) .otv-dock-composer-box {
+  min-height: 76px;
+}
+
+.otv-visual-dock.otv-sync-dock {
+  height: auto;
+  grid-template-rows: auto 36px;
+}
+
+.otv-sync-dock .otv-dock-body .otv-dock-composer-box {
+  flex: none;
+}

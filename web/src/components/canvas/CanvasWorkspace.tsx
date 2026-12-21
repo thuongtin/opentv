@@ -100,18 +100,18 @@ import {
 import { CanvasBottomBar } from './CanvasBottomBar';
 import { CanvasContextMenu, type CanvasContextMenuTarget } from './CanvasContextMenu';
 import {
-  CanvasInteractionContext,
-  type ActiveConnectState,
-  type PendingConnectState,
-  type PortQuickAddPayload,
+  CanvasInteractionContext, type ActiveConnectState, type PendingConnectState, type PortQuickAddPayload,
 } from './CanvasInteractionContext';
 import { CanvasScrollbars } from './CanvasScrollbars';
 import { MediaLightbox } from './MediaLightbox';
 import { MultiSelectBar } from './MultiSelectBar';
+import { PortalContainer } from '@/productRoot';
+import { canDeleteCanvasSelection, guardCanvasDeletion } from './canvasDeletion';
 import { RunReviewDialog } from './RunReviewDialog';
 import { resolveUnsupportedMediaFallback, templateReferenceCount } from '@shared/account-models';
 import { useNodeAvailabilityEvaluator } from './useMissingAccountModel';
 import { useTemplateAutoLayout } from './useTemplateAutoLayout';
+import { DockPriceProvider } from './NodeBalanceCost';
 import { NodeParamDock } from './NodeParamDock';
 import { QuickConnectMenu } from './QuickConnectMenu';
 import { computeSpawnPickerPosition } from './quickConnectPosition';
@@ -229,6 +229,10 @@ function getPointerClientCoords(ev: MouseEvent | TouchEvent): { clientX: number;
   return null;
 }
 
+function isEditableTarget(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable);
+}
+
 const CanvasInner: React.FC = () => {
   const locale = useAppStore((s) => s.locale);
   const bootstrapped = useAppStore((s) => s.bootstrapped);
@@ -292,6 +296,9 @@ const CanvasInner: React.FC = () => {
   const nodesInitialized = useNodesInitialized();
   const viewport = useViewport();
   const stageRef = useRef<HTMLDivElement>(null);
+  // Mounted products place the viewport and portal container under one private root.
+  const productRoot = React.use(PortalContainer)?.parentElement;
+  useEffect(() => guardCanvasDeletion(stageRef.current, useAppStore.getState, productRoot), [productRoot]);
   const spawnPickerRef = useRef<HTMLDivElement>(null);
   const spawnSearchInputRef = useRef<HTMLInputElement>(null);
   const spawnUploadInputRef = useRef<HTMLInputElement>(null);
@@ -446,14 +453,12 @@ const CanvasInner: React.FC = () => {
     let changed = false;
     const nodes = canvas.nodes.map(node => {
       if (node.type !== 'image' && node.type !== 'video' && node.type !== 'audio') return node;
-      if (modelWarnings.some(w => (w.code === 'media_catalog_failed' || w.code === 'provider_catalog_failed') &&
-          (!w.modality || w.modality === node.type))) return node;
       const modelId = node.data.model?.trim();
       if (!modelId) return node;
       const key = `${activeProjectId}:${activeCanvasId}:${node.id}:${modelId}:${signedIn ? 'in' : 'out'}`;
       if (autoReboundRef.current.has(key)) return node;
       const patch = resolveUnsupportedMediaFallback(node.type, node.data, {
-        models, providers, signedIn, referenceCount: templateReferenceCount(canvas, node),
+        models, providers, signedIn, warnings: modelWarnings, referenceCount: templateReferenceCount(canvas, node),
       });
       if (!patch) return node;
       autoReboundRef.current.add(key);
@@ -591,14 +596,14 @@ const CanvasInner: React.FC = () => {
           targetIds,
           locale,
           activeEntities,
-          undefined,
+          models,
           canvasMediaHealth,
         );
         if (wfIssue?.code.startsWith('media_input_')) return wfIssue.message;
       }
       return undefined;
     },
-    [evaluateNodeAvailability, canvas, canvasMediaHealth, locale, activeEntities],
+    [evaluateNodeAvailability, canvas, canvasMediaHealth, locale, activeEntities, models],
   );
   const selectedRunDisabledReason = useMemo(
     () => workflowDisabledReasonFor(selectedNodeIds),
@@ -1465,16 +1470,7 @@ const CanvasInner: React.FC = () => {
 
     const onAutoLayoutEv = () => handleAutoLayout();
     const onKeyDown = (ev: KeyboardEvent) => {
-      const target = ev.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+      if (isEditableTarget(ev.target)) return;
       if (ev.code === 'Space' && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
         ev.preventDefault();
         setSpacePanning(true);
@@ -1572,16 +1568,7 @@ const CanvasInner: React.FC = () => {
     };
 
     const onPaste = (ev: ClipboardEvent) => {
-      const target = ev.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+      if (isEditableTarget(ev.target)) return;
       const files = Array.from(ev.clipboardData?.files ?? []);
       if (files.length === 0 || !stageRef.current) return;
       ev.preventDefault();
@@ -2045,8 +2032,7 @@ const CanvasInner: React.FC = () => {
         onDoubleClick={(e) => {
           const el = e.target as HTMLElement;
           if (
-            el.closest('.react-flow__node') ||
-            el.closest('.otv-param-dock-wrap') ||
+            el.closest('.react-flow__node, .react-flow__nodesselection-rect, .otv-param-dock-wrap') ||
             el.closest('.otv-dock-popover') ||
             el.closest('.otv-canvas-bottom-bar') ||
             el.closest('.otv-multiselect-bar') ||
@@ -2110,6 +2096,8 @@ const CanvasInner: React.FC = () => {
           connectOnClick={false}
           connectionDragThreshold={5}
           deleteKeyCode={checkingDraft ? null : ['Backspace', 'Delete']}
+          // Keep listening for keyup when Enter opens the editor so the next canvas shortcut works.
+          onBeforeDelete={async () => canDeleteCanvasSelection(stageRef.current, useAppStore.getState(), productRoot)}
           onPaneClick={(e) => {
             dismissCanvasMenus();
             selectNode(null);
@@ -2151,7 +2139,7 @@ const CanvasInner: React.FC = () => {
               ? validateCanvasNodeMediaHealth(canvas, canvasNode, {
                   locale,
                   entities: activeEntities,
-                  mediaHealth: canvasMediaHealth,
+                  models, mediaHealth: canvasMediaHealth,
                 })
               : null;
             const downstreamIds = findDownstreamNodeIds(canvasEdges, [node.id]);
@@ -2594,6 +2582,8 @@ const CanvasInner: React.FC = () => {
 
 export const CanvasWorkspace: React.FC = () => (
   <ReactFlowProvider>
-    <CanvasInner />
+    <DockPriceProvider>
+      <CanvasInner />
+    </DockPriceProvider>
   </ReactFlowProvider>
 );

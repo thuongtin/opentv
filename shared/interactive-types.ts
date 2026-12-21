@@ -717,7 +717,7 @@ export interface StoryNodeGenerateResult {
   posterPath?: string;
   modelId: string;
   providerId: string;
-  estimatedCostUsd: number;
+  estimatedCostUsd?: number;
   usedParentLastFrame: boolean;
   parentNodeId?: string;
   report: MediaSwapReport;
@@ -730,7 +730,7 @@ export interface StoryBatchGenerateResult {
   generatedNodeIds: string[];
   skippedNodeIds: string[];
   failedNodes: Array<{ nodeId: string; message: string }>;
-  totalEstimatedCostUsd: number;
+  totalEstimatedCostUsd?: number;
 }
 
 export interface StoryCanvasLinkRequest {

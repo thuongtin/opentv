@@ -81,8 +81,8 @@ export function formatFallbackMentionLabel(
   const trimmed = token.trim();
   if (HASH_FILENAME_RE.test(trimmed)) {
     if (kind === 'image') return isZh ? '参考图' : 'Reference Image';
-    if (kind === 'video') return isZh ? '参考视频' : 'Reference Video';
-    if (kind === 'audio') return isZh ? '参考音频' : 'Reference Audio';
+    if (kind === 'video') return isZh ? '参考视频' : 'Reference video';
+    if (kind === 'audio') return isZh ? '参考音频' : 'Reference audio';
     return isZh ? '参考素材' : 'Reference Asset';
   }
   if (trimmed.length > 18) {

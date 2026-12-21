@@ -189,6 +189,7 @@ test('correlates Pricing actions with AMR dispatch without reporting payment or 
   await doubleClick();
   await waitForCondition(() => logins().length === 2 && events('top_up').length === 6);
   assert.equal(await page.$('.tv-pay:enabled'), null);
+  assert.ok(await page.$('.tv-packs article:first-child .tv-pay[aria-busy="true"]'));
   assert.equal(loginIds.length, 2);
   assert.notEqual(loginIds[0], loginIds[1]);
   assert.equal(events('top_up')[5].entry_id, loginIds[1]);

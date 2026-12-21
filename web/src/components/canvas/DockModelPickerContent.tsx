@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import React, { useState } from 'react';
 import { useMembership } from '../billing/useMembership';
 import { benefitLabel } from '../billing/MembershipView';
@@ -287,7 +288,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
           <span style={{ fontSize: 'var(--od-text-xs)', fontWeight: 500 }}>
             {isZh ? '免配 Key 一键直连多模态托管模型' : 'Zero-key hosted multimodal models'}
           </span>
-          <Button
+          <LoginButton
             type="button"
             variant="primary"
             size="sm"
@@ -295,7 +296,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
             onClick={onSignIn}
           >
             <span>{isZh ? '登录 OpenDesign' : 'Sign in'}</span>
-          </Button>
+          </LoginButton>
         </div>
       )}
 

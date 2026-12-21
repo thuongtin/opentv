@@ -92,6 +92,7 @@
     "jszip": "^3.10.2",
     "lexical": "^0.54.0",
     "open-design-ui": "^0.2.2",
+    "pngjs": "^7.0.0",
     "proper-lockfile": "^4.1.2",
     "react": "^19.2.9",
     "react-dom": "^19.2.9",
@@ -107,9 +108,10 @@
     "zustand": "^5.0.11"
   },
   "devDependencies": {
-    "@opendesignai/harness": "0.8.0-alpha.3",
+    "@opendesignai/harness": "0.9.1-alpha.0",
     "@types/busboy": "^1.5.5",
     "@types/node": "^22.19.1",
+    "@types/pngjs": "^6.0.5",
     "@types/proper-lockfile": "^4.1.4",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",

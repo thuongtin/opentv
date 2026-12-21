@@ -3,21 +3,14 @@ import RiInformationLine from 'open-design-ui/icons/information-line';
 import { Button } from 'open-design-ui/button';
 import { cn } from 'open-design-ui/cn';
 import { Slider } from 'open-design-ui/slider';
+import { isOpenDesignVideoTake } from '@shared/video-take';
+import { fixedImageRatios } from '@shared/image-ratios';
 import { getModelPresentation } from '@shared/model-presentation';
 import type { AspectRatio, CanvasNode, ModelDescriptor, NodeTake } from '@shared/types';
+import { useI18n } from '../../store/useI18n';
 import { RatioGlyph } from './RatioGlyph';
 
-const IMAGE_RATIO_ORDER: ReadonlyArray<string> = [
-  '1:1',
-  '9:16',
-  '16:9',
-  '3:4',
-  '4:3',
-  '3:2',
-  '2:3',
-  '21:9',
-  'auto',
-];
+const IMAGE_RATIO_ORDER = [...fixedImageRatios, 'auto'];
 
 const VIDEO_RATIO_ORDER: ReadonlyArray<string> = [
   'auto',
@@ -114,7 +107,10 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
     allowedDurations.every((val, idx) => idx === 0 || val === allowedDurations[idx - 1]! + 1);
   const ticks = useMemo(() => durationTicks(allowedDurations), [allowedDurations]);
 
-  const audioCap = effectiveModel ? getModelPresentation(effectiveModel).audioCapability : 'toggle';
+  const { app, usage, videoUpscale } = useI18n();
+  const accountTake = isOpenDesignVideoTake(takes[currentTake]);
+  const audioCap = effectiveModel ? getModelPresentation(effectiveModel).audioCapability : 'unknown';
+  const fixedAudio = effectiveModel?.providerKind === 'openai-compatible' && audioCap !== 'toggle';
   const effectiveAudioOn = audioCap === 'always-on' ? true : audioCap === 'unsupported' ? false : Boolean(node.data.generateAudio);
   const batchCount = Math.max(1, Math.min(4, Math.round(node.data.batchCount ?? 1)));
 
@@ -143,10 +139,10 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
 
       {takeSpecsContent}
 
-      {cost != null && cost > 0 && (
+      {(accountTake || (cost != null && cost > 0)) && (
         <div className="otv-spec-inline-row">
           <span className="otv-spec-label">{isZh ? '当前版本费用' : 'Current take cost'}</span>
-          <span className="otv-spec-value">${cost.toFixed(4)}</span>
+          <span className="otv-spec-value">{cost == null ? usage.unknownCost : `$${cost.toFixed(4)}`}</span>
         </div>
       )}
 
@@ -178,6 +174,16 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
         </div>
       )}
 
+      {upscaler?.compatible?.protocol === 'openrouter-video-upscale' && (
+        <label className="otv-spec-section">
+          <span className="otv-spec-label">{videoUpscale.url}</span>
+          <input type="url" autoComplete="off" spellCheck={false} className="otv-sc-input" data-testid="upscale-url"
+            value={node.data.videoUpscaleUrl ?? ''} placeholder="https://…" disabled={isRunning}
+            onChange={event => onUpdateNode({ videoUpscaleUrl: event.target.value.trim() || undefined })} />
+          <span className="otv-spec-note">{videoUpscale.linkHint}</span>
+        </label>
+      )}
+      {upscaler?.compatible?.protocol === 'runway-video-upscale' && <div className="otv-spec-note">{videoUpscale.local}</div>}
       {invalidUpscale && <div className="otv-spec-note">{upscaleWarning}</div>}
       {resChoices.length > 0 && (
         <div className="otv-spec-section">
@@ -201,7 +207,7 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
                     onUpdateNode(
                       typeof res === 'number'
                         ? { outscale: res, resolution: undefined }
-                        : { resolution: res },
+                        : { resolution: res, ...(upscaler && { outscale: undefined }) },
                     )
                   }
                 >
@@ -270,57 +276,63 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
             )}
           </div>
 
-          <div className="otv-spec-section">
-            <div className="otv-spec-label-row">
-              <span className="otv-spec-label otv-spec-label-with-info">
-                <span>{isZh ? '生成音频' : 'Generate Audio'}</span>
-                <span
-                  className="otv-spec-info-icon"
-                  title={
-                    audioCap === 'always-on'
-                      ? isZh
-                        ? '当前模型默认生成内置同步音频'
-                        : 'This model always generates synchronized native audio'
-                      : audioCap === 'unsupported'
+          {audioCap === 'unknown' ? null : fixedAudio ? (
+            <div className="otv-spec-label">
+              {audioCap === 'always-on' ? app.nativeAudioAlwaysOn : app.nativeAudioSilent}
+            </div>
+          ) : (
+            <div className="otv-spec-section">
+              <div className="otv-spec-label-row">
+                <span className="otv-spec-label otv-spec-label-with-info">
+                  <span>{isZh ? '生成音频' : 'Generate Audio'}</span>
+                  <span
+                    className="otv-spec-info-icon"
+                    title={
+                      audioCap === 'always-on'
                         ? isZh
-                          ? '当前模型暂不支持原生音频生成'
-                          : 'This model does not support native audio output'
-                        : isZh
-                          ? '开启后将同步生成与画面匹配的环境声效或对白'
-                          : 'Generate synchronized ambient audio & speech with video'
-                  }
-                >
-                  <RiInformationLine size={12} aria-hidden="true" />
+                          ? '当前模型默认生成内置同步音频'
+                          : 'This model always generates synchronized native audio'
+                        : audioCap === 'unsupported'
+                          ? isZh
+                            ? '当前模型暂不支持原生音频生成'
+                            : 'This model does not support native audio output'
+                          : isZh
+                            ? '开启后将同步生成与画面匹配的环境声效或对白'
+                            : 'Generate synchronized ambient audio & speech with video'
+                    }
+                  >
+                    <RiInformationLine size={12} aria-hidden="true" />
+                  </span>
                 </span>
-              </span>
+              </div>
+              <div className="otv-seg-row">
+                <Button
+                  type="button"
+                  variant="plain"
+                  className="otv-seg-btn"
+                  disabled={audioCap === 'unsupported'}
+                  data-active={effectiveAudioOn ? 'true' : undefined}
+                  onClick={() => {
+                    if (audioCap === 'toggle') onUpdateNode({ generateAudio: true });
+                  }}
+                >
+                  {isZh ? '开启' : 'On'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="plain"
+                  className="otv-seg-btn"
+                  disabled={audioCap === 'always-on'}
+                  data-active={!effectiveAudioOn ? 'true' : undefined}
+                  onClick={() => {
+                    if (audioCap !== 'always-on') onUpdateNode({ generateAudio: false });
+                  }}
+                >
+                  {isZh ? '关闭' : 'Off'}
+                </Button>
+              </div>
             </div>
-            <div className="otv-seg-row">
-              <Button
-                type="button"
-                variant="plain"
-                className="otv-seg-btn"
-                disabled={audioCap === 'unsupported'}
-                data-active={effectiveAudioOn ? 'true' : undefined}
-                onClick={() => {
-                  if (audioCap === 'toggle') onUpdateNode({ generateAudio: true });
-                }}
-              >
-                {isZh ? '开启' : 'On'}
-              </Button>
-              <Button
-                type="button"
-                variant="plain"
-                className="otv-seg-btn"
-                disabled={audioCap === 'always-on'}
-                data-active={!effectiveAudioOn ? 'true' : undefined}
-                onClick={() => {
-                  if (audioCap === 'toggle') onUpdateNode({ generateAudio: false });
-                }}
-              >
-                {isZh ? '关闭' : 'Off'}
-              </Button>
-            </div>
-          </div>
+          )}
 
           <div className="otv-spec-section">
             <div className="otv-spec-label">{isZh ? '生成数量' : 'Batch Count'}</div>

@@ -141,3 +141,64 @@ test('a superseded original order no longer gates ordinary runs on the canvas', 
   assert.equal(runs.length, 3);
   assert.ok(runs.every(args => args[8] === undefined), 'no confirmation for the superseded order');
 });
+
+test('an unchanged Sync order is checked before preflight without another send confirmation', async t => {
+  const { store, api } = await loadUi(t);
+  const node = film('sync-3', { mode: 'lipsync', providerId: 'studio' });
+  const calls: string[] = [];
+  seed(store, node, calls);
+  api.runNode = async () => { throw new Error('Unexpected generation'); };
+  for (const status of ['pending', 'succeeded'] as const) {
+    const prior = order({ status, waitTimedOut: undefined, inputKey: videoOrderInputKey(project, canvasOf(node), node),
+      compatible: { protocol: 'sync-lipsync', providerId: 'studio' } });
+    const [current] = store.getState().projects as ProjectMetadata[];
+    store.setState({ projects: [{ ...current, videoOrders: [prior] }],
+      recoverVideoOrder: async (id: string) => { calls.push(id); } });
+    await store.getState().runNode('film');
+    assert.deepEqual(calls.splice(0), [prior.id]);
+  }
+});
+
+test('unchanged reference orders recover before validation without a timeout flag', async t => {
+  const { store, api } = await loadUi(t);
+  const calls: string[] = [];
+  api.runNode = async () => { calls.push('submitted'); throw new Error('unexpected submission'); };
+  for (const protocol of ['openrouter-reference', 'runway-reference'] as const) {
+    for (const status of ['pending', 'succeeded'] as const) {
+      const model = protocol === 'openrouter-reference' ? 'bytedance/seedance-2.0' : 'seedance2';
+      const node = film(model, { providerId: 'studio', mode: 'reference-to-video', prompt: '',
+        referenceLinks: [{ kind: 'video', url: 'https://cdn.example/clip.mp4' }] });
+      seed(store, node, calls);
+      const id = protocol + '-' + status;
+      const latest = order({ id, status, compatible: { providerId: 'studio', protocol }, waitTimedOut: undefined,
+        inputKey: videoOrderInputKey(project, canvasOf(node), node) });
+      store.setState({
+        projects: [{ ...store.getState().projects[0], videoOrders: [latest] }],
+        recoverVideoOrder: async (key: string) => { calls.push(key); },
+      });
+      await store.getState().runNode(node.id);
+      assert.deepEqual(calls.splice(0), [id]);
+      store.getState().updateNode(node.id, { referenceLinks: [] }, false);
+      await store.getState().runNode(node.id);
+      assert.ok(!calls.includes(id) && !calls.includes('submitted'));
+      calls.length = 0;
+    }
+  }
+});
+
+test('reference link edits invalidate the completed node and its descendants only when the links change', async t => {
+  const { store } = await loadUi(t);
+  const links = [{ kind: 'video' as const, url: 'https://cdn.example/clip.mp4' }];
+  const node = film('seedance2', { status: 'completed', mode: 'reference-to-video', referenceLinks: links,
+    outputAssets: [{ id: 'asset', kind: 'video', name: 'out', relativePath: 'out.mp4', createdAt: '' }] });
+  seed(store, node, []);
+  const canvas = canvasOf(node);
+  canvas.nodes.push({ ...film('next', { status: 'completed' }), id: 'next' });
+  canvas.edges = [{ id: 'edge', source: node.id, target: 'next' }];
+  store.setState({ canvases: { 'p:c': canvas } });
+  const stale = () => store.getState().canvases['p:c'].nodes.map((n: CanvasNode) => Boolean(n.data.stale));
+  store.getState().updateNode(node.id, { referenceLinks: structuredClone(links) });
+  assert.deepEqual(stale(), [false, false]);
+  store.getState().updateNode(node.id, { referenceLinks: [] });
+  assert.deepEqual(stale(), [true, true]);
+});

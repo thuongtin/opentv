@@ -1,4 +1,39 @@
 import { LOGIN_TIMEOUT_MS } from '../../../shared/account-login.ts';
+import type { AccountStatus } from '../../../shared/types.ts';
+
+declare const __OPENTV_MOUNTED__: boolean;
+const mountedBuild = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
+
+interface LoginState {
+  standalone: boolean;
+  loginPolling: boolean;
+  loginNotice?: string;
+}
+
+export function loginInProgress(state: LoginState) {
+  return !mountedBuild && state.standalone && (state.loginPolling || state.loginNotice === 'starting');
+}
+
+export function shareLogin<T>(get: () => LoginState, start: (options: T) => Promise<boolean>) {
+  if (mountedBuild) return start;
+  let request: Promise<boolean> | undefined;
+  return (options: T) => {
+    const state = get();
+    if (!state.standalone) return start(options);
+    if (state.loginPolling) return Promise.resolve(true);
+    if (state.loginNotice === 'starting') return request ?? Promise.resolve(false);
+    const current = start(options).finally(() => {
+      if (request === current) request = undefined;
+    });
+    request = current;
+    return current;
+  };
+}
+
+export function loginFailure(status: AccountStatus) {
+  if (status.loginCreateFailed) return 'create_failed';
+  return status.loginError ?? (status.connectorInstalled ? 'runtime' : 'vela_binary_missing');
+}
 
 // Keep one timer and at most one status request per browser authorization.
 export function pollBrowserLogin(check: (refresh: boolean) => Promise<boolean>, win = window, doc = document, onStop?: (expired: boolean) => void) {

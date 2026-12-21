@@ -87,7 +87,7 @@ test('OPEND-7193/7194 invalid inputs never become a billable text request, inclu
   await assert.rejects(service.generateImage({ ...request, model: version45, resolution: '1K' }), /1K/);
   await assert.rejects(service.generateImage({ ...request, aspectRatio: '0:0' }), /0:0/);
   const [flash] = await service.listModels({ providerId, modality: 'image' });
-  await service.upsertProvider({ id: providerId, customModels: [{ ...flash, supportsReferenceImages: false }] });
+  await service.upsertProvider({ id: providerId, customModels: [{ ...flash, compatible: undefined, supportsReferenceImages: false }] });
   await assert.rejects(service.generateImage(edit), /does not support/);
   const id = 'studio/editorial-image';
   await service.upsertProvider({ id: 'relay', baseUrl: 'https://proxy.example/v1', customModels: [{ ...flash, id, aliases: ['studio'] }] });
@@ -182,4 +182,17 @@ test('OPEND-7193 camera and image follow canvas slots before locked references',
   await store.updateCanvas(project.id, canvas.id, { consistencyLock: { locked: true, characterIds: ['actor'] } });
   await executor.runNode(project.id, canvas.id, node.id);
   assert.deepEqual(calls[0].image, bytes.map(buffer => `data:image/jpeg;base64,${buffer.toString('base64')}`));
+});
+
+test('unconnected Seedream edits and upscales report missing input at run time and keep their model', async context => {
+  const { store, service, executor, calls } = await setup(context);
+  const { project, canvas } = await store.createProject({ name: 'Seedream inputs' });
+  for (const [mode, code] of [['image-to-image', 'image_i2i_missing_source'], ['upscale', 'image_upscale_missing_source']]) {
+    const result = await OPENTV_MCP_TOOL_MAP.get('opentv_add_node')!.handler({
+      projectId: project.id, canvasId: canvas.id, id: mode, type: 'image', ...request, mode,
+    }, { projectStore: store, executor, providers: service });
+    assert.equal(result.blockedNodes, undefined);
+    await assert.rejects(executor.runNode(project.id, canvas.id, mode), { code });
+  }
+  assert.deepEqual(calls, []);
 });

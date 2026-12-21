@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { use, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Badge } from 'open-design-ui/badge';
@@ -366,7 +367,7 @@ export function InteractiveShareModal({
               ) : !signedIn ? (
                 <div className="otv-ig-share-signin" data-testid="interactive-share-signin">
                   <h3>{copy.signInTitle}</h3>
-                  <Button
+                  <LoginButton
                     variant="primary"
                     size="sm"
                     icon={<RiLoginBoxLine size={14} />}
@@ -376,7 +377,7 @@ export function InteractiveShareModal({
                     onClick={() => void loginOpenDesign({ hookId: 'sidebar_signin' })}
                   >
                     {copy.signInAction}
-                  </Button>
+                  </LoginButton>
                 </div>
               ) : (
                 <>

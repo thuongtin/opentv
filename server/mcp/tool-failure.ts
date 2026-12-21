@@ -1,4 +1,7 @@
 import { validationMessage } from '../../shared/node-validation.ts';
+import { mediaLimitMessage } from '../../shared/media-limit.ts';
+import { OpenDesignMediaError } from '../providers/opendesign.ts';
+import { redactSecrets } from './doctor.ts';
 import { ModelUnavailableError } from '../providers/store.ts';
 import { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError } from '../projects/store.ts';
 import { NodeValidationError } from '../workflows/executor.ts';
@@ -13,6 +16,14 @@ const failedJob = 'The operation failed. ' + checkJob;
 
 function missingWeights(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'H3_WEIGHTS_MISSING';
+}
+
+export function diagnosticMessage(error: unknown, agentTurn: boolean): string {
+  // A download HTTP 402 has no billing code and must retain its recovery details.
+  if (agentTurn && error instanceof OpenDesignMediaError && error.billing?.code === 'insufficient_balance') {
+    return mediaLimitMessage(error.billing.code, false)!;
+  }
+  return redactSecrets(error instanceof Error ? error.message : String(error));
 }
 
 export function mutationMessage(error: unknown, action: McpRetryAction, importing: boolean): string {

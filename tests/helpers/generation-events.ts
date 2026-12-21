@@ -71,3 +71,24 @@ export function assertLocalDiagnostics(t: TestContext) {
     }
   }
 }
+
+export async function assertEmptyStitches(endpoint: string, workId: string, tracker: OpenTvTracker, events: Events) {
+  const invalid = [
+    { clipPaths: [] }, {}, { timeline: { clips: [] } },
+    { timeline: { clips: [{ track: 'video', kind: 'audio', assetPath: 'voice.wav' }] } },
+    { clipPaths: ['voice.wav'] }, { clipPaths: ['  '] },
+  ];
+  for (const body of invalid) {
+    const empty = await fetch(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal(empty.status, 400);
+    assert.equal((await empty.json() as { reason: string }).reason, 'editor_missing_media');
+  }
+  await tracker.flush();
+  assertExportPairs(events, 1 + invalid.length, workId);
+  const failures = events.filter(e => e.event === 'export_finished' &&
+    e.properties?.export_kind === 'video_stitch' && e.properties.clip_count === 0 &&
+    e.properties.error_category === 'validation');
+  assert.equal(failures.length, invalid.length);
+}

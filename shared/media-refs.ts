@@ -107,6 +107,7 @@ export function collectCanvasMediaRefs(
     for (const ref of node.data.outputAssets ?? []) {
       if (!isTemplateMedia(ref)) push(ref.kind, ref.relativePath, ref.name);
     }
+    if (node.data.imageMask) push('image', node.data.imageMask.relativePath);
     for (const ref of node.data.inputAssets ?? []) {
       push(ref.kind, ref.relativePath, ref.name);
     }
@@ -128,4 +129,26 @@ export function collectCanvasMediaRefs(
   }
 
   return refs;
+}
+
+export function getOrderedIncomingEntries(
+  canvas: Pick<CanvasDocument, 'nodes' | 'edges'> | undefined,
+  nodeId: string,
+): Array<{ edge: CanvasDocument['edges'][number]; source: CanvasNode }> {
+  if (!canvas) return [];
+  const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+  return canvas.edges
+    .filter((edge) => edge.target === nodeId)
+    .map((edge) => ({ edge, source: byId.get(edge.source) }))
+    .filter(
+      (entry): entry is { edge: CanvasDocument['edges'][number]; source: CanvasNode } =>
+        Boolean(entry.source),
+    )
+    .sort((a, b) => {
+      const dy = a.source.position.y - b.source.position.y;
+      if (Math.abs(dy) > 20) return dy;
+      const dx = a.source.position.x - b.source.position.x;
+      if (dx !== 0) return dx;
+      return a.edge.id.localeCompare(b.edge.id);
+    });
 }

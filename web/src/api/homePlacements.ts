@@ -1,3 +1,4 @@
+import { fetchPublicJson } from './transport.ts';
 import { API_ENV, endpoints } from '../../../shared/api-environment.ts';
 import { prismChannelBaseUrl } from '../../../shared/prism-templates.ts';
 import type { Locale } from '../i18n/locale.ts';
@@ -124,13 +125,11 @@ export function selectPlacements(content: unknown, now: number): HomePlacements 
   return selected;
 }
 
-export async function readHomePlacements(language: Locale, signal: AbortSignal, request: (url: string, init: RequestInit) => Promise<Response>) {
+export async function fetchHomePlacements(language: Locale, signal: AbortSignal) {
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.prismOff !== undefined) return;
   const locale = language.split('-')[0];
   const url = prismChannelBaseUrl(endpoints.prism, resourceId) + locale + '.json';
-  const res = await request(url, {
-    credentials: 'omit', redirect: 'error', cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
-  });
+  const res = await fetchPublicJson(url, AbortSignal.any([signal, AbortSignal.timeout(4500)]));
   if (!res.ok) return;
   const envelope = object(await res.json());
   const env = API_ENV === 'test' ? 'dev' : 'prod';

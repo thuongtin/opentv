@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { BRAND } from '@shared/brand';
 import { tv } from '@/i18n/vi/runtime';
 import { useRef, useState } from 'react';
@@ -260,7 +261,7 @@ export function ModelManagerPanel() {
                 <span>{t.app.signOut}</span>
               </Button>
             ) : (
-              <Button
+              <LoginButton
                 type="button"
                 variant="primary"
                 size="lg"
@@ -268,7 +269,7 @@ export function ModelManagerPanel() {
                 onClick={() => void loginOpenDesign({ hookId: 'model_manager_signin' })}
               >
                 <span>{t.app.signIn}</span>
-              </Button>
+              </LoginButton>
             ))}
           </div>
         </div>

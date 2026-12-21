@@ -358,7 +358,9 @@ test('unsupported local and compatible routes fail before dispatch without locki
   ] as const) {
     const id = 'test-' + type + '-' + requiredProviderId;
     await store.addNode(...ids, { id, type, data: { prompt: 'test', model, inputAssets: type === 'video' ? [frame] : [] } });
-    await assert.rejects(restricted.runNode(...ids, id, { requiredProviderId }), /does not support|not available|incompatible/i);
+    await assert.rejects(restricted.runNode(...ids, id, { requiredProviderId }), type === 'image'
+      ? { code: 'local_image_endpoint_unsupported', message: "This endpoint doesn't support images. Switch to an engine that does." }
+      : /does not support|not available|incompatible/i);
     // The next attempt must reach an available adapter, even with the same node ID.
     const result = await executor.runNode(...ids, id, { guarded: true });
     assert.equal(result.job.status, 'completed');

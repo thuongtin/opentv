@@ -1230,7 +1230,7 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
   sending = false,
   onApprove,
 }) => {
-  const copy = useAppStore((s) => getTranslations(s.locale).agentFeedback);
+  const { agentFeedback: copy, usage } = useAppStore((s) => getTranslations(s.locale));
   const titles = copy.toolTitles;
   const localizedToolTitle =
     (approval.kind === 'tool' || approval.kind === 'file') &&
@@ -1314,8 +1314,8 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
 
       {approval.charge && (
         <pre className="otv-approval-pre">{approval.charge.settings ?? approval.detail}
-          {approval.charge.videoAudio?.map(({ id, enabled }) =>
-            '\n' + id + ' · ' + (enabled ? copy.audioEnabled : copy.audioDisabled))}
+          {approval.charge.videoAudio?.map(({ id, enabled, unknownCost }) =>
+            '\n' + id + ' · ' + (enabled ? copy.audioEnabled : copy.audioDisabled) + (unknownCost ? ' · ' + usage.unknownCost : ''))}
         </pre>
       )}
       {display.technicalDetail && (!approval.charge || approval.charge.settings) && (

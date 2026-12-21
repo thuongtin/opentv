@@ -1,5 +1,5 @@
 import { safeRechargeUrl, type LinkBilling } from '../../../shared/link-billing.ts';
-import { isOpenDesignVideoDownloadError } from '../../../shared/video-download-error.ts';
+import { isOpenDesignVideoDownloadError } from '../../../shared/video-download-phase.ts';
 import { ApiError } from '../api/job-poll.ts';
 
 export function parseLinkBilling(raw: unknown): LinkBilling | undefined {

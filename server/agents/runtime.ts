@@ -73,7 +73,7 @@ import type {
 import { emitEvent } from '../events.ts';
 import { DEFAULT_MCP_TOOL_TIMEOUT_SEC, resolveElectronHelperBinary } from '../mcp/hosts.ts';
 import { mcpArgs } from '../paths.ts';
-import { redactSecrets } from '../mcp/doctor.ts';
+import { diagnosticMessage } from '../mcp/tool-failure.ts';
 import { READ_TOOL_RESULT } from './turn-progress.ts';
 import { loadCreativeSopBundle } from '../remake/creative-sop.ts';
 import { ffmpegMedia } from '../media/ffmpeg.ts';
@@ -2111,8 +2111,8 @@ ${choiceHint}
       const workspaceId = snapshot.scope ? account.activeWorkspace?.workspaceId : undefined;
       const workspace = workspaceId && account.workspaceName ? account.workspaceName + ' (' + workspaceId + ')' : workspaceId;
       const localOnly = snapshot.nodes.length > 0 && snapshot.nodes.every(node => node.type === 'editor');
-      const description = chargeDetail(snapshot, await this.promptModels()) || detail;
-      const videoAudio = snapshot.nodes.filter(node => node.type === 'video').map(node => ({ id: node.id, enabled: node.audio }));
+      const { description: settings, videoAudio } = chargeDetail(snapshot, await this.promptModels());
+      const description = settings || detail;
       let remember = false;
       const workflow = tool === 'opentv_run_workflow';
       if (!await this.requestApproval(id, projectId, meta ? 'generation' : 'tool', title, workflow ? detail : description, meta ?? tool,
@@ -2576,7 +2576,7 @@ ${choiceHint}
         });
         return {
           result: {
-            ...routing?.report([node]),
+            ...routing?.report([node], updated, project),
             canvasRevision: updated.revision,
             nodeId: node.id,
             title: node.data.label,
@@ -2949,7 +2949,7 @@ ${choiceHint}
           data: nodeData,
         }, options);
         emitEvent({ type: 'canvas:updated', projectId, canvasId: res.canvas.id, payload: { canvas: res.canvas } });
-        return { result: { ...routing?.report([res.node]), addedNode: summarizeNode(res.node), canvasId: res.canvas.id, canvasRevision: res.canvas.revision }, nodeId: res.node.id };
+        return { result: { ...routing?.report([res.node], res.canvas, project), addedNode: summarizeNode(res.node), canvasId: res.canvas.id, canvasRevision: res.canvas.revision }, nodeId: res.node.id };
       }
       case 'delete_node': {
         const nodeId = typeof args.nodeId === 'string' ? args.nodeId.trim() : '';
@@ -3182,7 +3182,7 @@ ${choiceHint}
         return {
           result: {
             ...portraitChecks(updatedCanvas),
-            ...routing?.report(updatedCanvas.nodes.filter(n => meta.createdIds.includes(n.id))),
+            ...routing?.report(updatedCanvas.nodes.filter(n => meta.createdIds.includes(n.id)), updatedCanvas, project),
             createdNodeIds: meta.createdIds,
             refIdMap: Object.fromEntries(meta.refMap.entries()),
             createdEdges: meta.createdEdges,
@@ -3787,7 +3787,7 @@ ${choiceHint}
             executedValidTool = true;
             if (toolResult && typeof toolResult === 'object' && 'error' in toolResult && toolResult.error) {
               ok = false;
-              toolResult = { ...toolResult, error: redactSecrets(String(toolResult.error)) };
+              toolResult = { ...toolResult, error: diagnosticMessage(toolResult.error, true) };
             }
             if (details?.fileOps?.length) finishedFileOps = details.fileOps;
             if (details?.nodeId) finishedNodeId = details.nodeId;
@@ -3804,7 +3804,7 @@ ${choiceHint}
           } catch (err) {
             ok = false;
             toolResult = {
-              error: redactSecrets(err instanceof Error ? err.message : String(err)),
+              error: diagnosticMessage(err, true),
               ...(err instanceof NodeValidationError ? { code: 'node_validation_error', reason: err.code } : {}),
             };
           }
