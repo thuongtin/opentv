@@ -5,7 +5,7 @@ import { DISPLAY_NAMES } from '../../../shared/brand.ts';
 import { contentPolicyCategory } from '../../../shared/content-policy.ts';
 import { outputPolicyNotice } from '../i18n/content-policy.ts';
 import type { Locale } from '../i18n/locale.ts';
-import { localizeServerErrorMessage } from './serverErrorCopy.ts';
+import { containsHan, localizeServerErrorMessage } from './serverErrorCopy.ts';
 import {
   isOpenDesignVideoDownloadAuthExpiredMessage,
   isOpenDesignVideoDownloadError,
@@ -536,7 +536,7 @@ export function formatUserError(
   }
 
   // Server messages that carry Chinese text must not reach a non-Chinese UI verbatim.
-  if (!isZh && hasCjk(raw)) {
+  if (!isZh && containsHan(raw)) {
     const localized = localizeServerErrorMessage(raw, locale, uiEnglish);
     if (localized) return localized;
     return uiEnglish(context === 'node' ? 'Generation failed. Please try again.' : 'Something went wrong. Please try again.');

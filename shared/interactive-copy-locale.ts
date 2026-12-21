@@ -5,12 +5,13 @@ type StoryCopy = typeof interactiveCopy.story;
 type ValidationCopy = typeof interactiveCopy.validation;
 
 let activeLocale = 'zh-CN';
+let localeReader: (() => string) | null = null;
 
 /**
  * The base blocks of `interactive-copy.json` are Chinese (upstream). `engineLocales`, `storyLocales`
  * and `validationLocales` carry the other languages. ja/ko use the English block.
  */
-function pickLocaleBlock<T>(base: T, blocks: Record<string, T>, locale: string = activeLocale): T {
+function pickLocaleBlock<T>(base: T, blocks: Record<string, T>, locale: string = getInteractiveCopyLocale()): T {
   if (locale === 'zh-CN') return base;
   return blocks[locale] ?? blocks['en-US'] ?? base;
 }
@@ -24,8 +25,13 @@ export function setInteractiveCopyLocale(locale: string): void {
   activeLocale = locale;
 }
 
+/** The web app supplies the live UI locale; it is read on access so importing never touches the store. */
+export function registerInteractiveCopyLocaleReader(reader: () => string): void {
+  localeReader = reader;
+}
+
 export function getInteractiveCopyLocale(): string {
-  return activeLocale;
+  return localeReader?.() ?? activeLocale;
 }
 
 function localeProxy<T extends object>(read: () => T): T {

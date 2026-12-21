@@ -11,8 +11,9 @@ const HAN_RUN = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]+/g;
 const rows = serverErrorCopy as ServerErrorRow[];
 const compiled = new Map<string, RegExp>();
 
+/** Han text with no kana or hangul; Japanese and Korean copy that mixes kanji or hanja is already localized. */
 export function containsHan(text: string): boolean {
-  return /[\u3400-\u9fff]/.test(text);
+  return /[\u3400-\u9fff]/.test(text) && !/[\u3040-\u30ff\uac00-\ud7af]/.test(text);
 }
 
 function rowRegex(row: ServerErrorRow): RegExp {
