@@ -322,22 +322,21 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
     });
     await page.goto(url + '/settings/general');
     const panel = '[data-testid="storage-panel"]';
+    // zh-CN is hidden from the picker in this fork; reach it via the ?lang= override.
     const language = async (locale: 'zh-CN' | 'en-US') => {
-      await page.locator('[data-testid="settings-language-select"]').click();
-      await page.locator(`[data-testid="settings-language-select-option-${locale}"]`).click();
+      await page.goto(`${url}/settings/general?lang=${locale}`);
       await page.waitForFunction((selector, title) => document.querySelector(selector)?.textContent?.includes(title),
         {}, panel, storageText[locale].title);
     };
     const status = () => page.$eval(panel + ' [role="status"]', el => el.textContent);
-    await language('en-US');
-    for (const [selector, key] of [['button:last-child', 'updateFailure'], ['button:first-of-type', 'openUpdateFailure']] as const) {
-      await page.locator(panel + ' .otv-sc-row:last-child ' + selector).click();
-      await page.waitForFunction((selector, expected) => document.querySelector(selector)?.textContent === expected,
-        {}, panel + ' [role="status"]', storageText['en-US'][key]);
-      await language('zh-CN');
-      assert.equal(await status(), storageText['zh-CN'][key]);
-      await language('en-US');
-      assert.equal(await status(), storageText['en-US'][key]);
+    for (const locale of ['en-US', 'zh-CN'] as const) {
+      for (const [selector, key] of [['button:last-child', 'updateFailure'], ['button:first-of-type', 'openUpdateFailure']] as const) {
+        await language(locale);
+        await page.locator(panel + ' .otv-sc-row:last-child ' + selector).click();
+        await page.waitForFunction((selector, expected) => document.querySelector(selector)?.textContent === expected,
+          {}, panel + ' [role="status"]', storageText[locale][key]);
+        assert.equal(await status(), storageText[locale][key]);
+      }
     }
   });
 
@@ -406,12 +405,12 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
         await page.waitForSelector(`[data-testid="settings-theme-${theme}"]`, { timeout: 5_000 });
         await page.click(`[data-testid="settings-theme-${theme}"]`);
 
-        await page.click('[data-testid="settings-nav-general"]');
-        await page.waitForSelector('[data-testid="settings-language-select"]', { timeout: 5_000 });
-        await page.click('[data-testid="settings-language-select"]');
-        const optionSel = `[data-testid="settings-language-select-option-${locale}"]`;
-        await page.waitForSelector(optionSel, { timeout: 5_000 });
-        await page.click(optionSel);
+        // Only vi/en are in the picker; other bundled locales use the ?lang= override.
+        await page.goto(`${baseUrl}/settings/general?lang=${locale}`, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+        await page.waitForSelector('[data-testid="settings-modal"]', { timeout: 15_000 });
+        await page.waitForSelector('[data-testid="settings-nav-general"]', { timeout: 5_000 });
+        await page.click(`[data-testid="settings-nav-appearance"]`);
+        await page.click(`[data-testid="settings-theme-${theme}"]`);
 
         await page.click('[data-testid="settings-nav-local-h3"]');
         await page.waitForSelector('[data-testid="local-h3-summary"]', { timeout: 15_000 });

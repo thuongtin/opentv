@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { launchBrowser } from './helpers/browser.ts';
+import { launchBrowser, pinQueryLocale } from './helpers/browser.ts';
 import { createServer as createStudio } from '../server/index.ts';
 import { clearOpenDesignCaches } from '../server/providers/opendesign.ts';
 import { loadLocalEnvOnce } from '../server/providers/store.ts';
@@ -1660,9 +1660,8 @@ describe('OPEND-7183 node model availability & catalog state guard', () => {
     page.on('dialog', (dialog) => {
       void dialog.accept().catch(() => undefined);
     });
-    await page.evaluateOnNewDocument(() => {
-      localStorage.setItem('opentv.locale', 'zh-CN');
-    });
+    await page.evaluateOnNewDocument(() => localStorage.setItem('opentv.locale', 'zh-CN'));
+    await pinQueryLocale(page, 'zh-CN', { force: true });
 
     let runRequests = 0;
     let holdModelsRequest = false;

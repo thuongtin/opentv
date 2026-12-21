@@ -1782,7 +1782,7 @@ test('headless browser verifies greyed-out disabled models, modality counts, def
 
   const { url } = await studio.listen(0, '127.0.0.1');
   const page = await browser.newPage();
-  await page.setViewport({ width: 1360, height: 860 });
+  await page.setViewport({ width: 1360, height: 860 }); await page.evaluateOnNewDocument(() => history.replaceState(null, '', '?lang=en-US')); // fork defaults to vi
   page.setDefaultTimeout(10_000);
 
   const capture = async (name: string) => {

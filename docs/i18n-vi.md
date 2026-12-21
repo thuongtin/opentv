@@ -1,9 +1,20 @@
 # Vietnamese localization (vi-VN)
 
 The fork ships a complete `vi-VN` locale and uses it as the default
-(`shared/fork-defaults.ts`, `FORK_DEFAULT_LOCALE`). Users can still pick any
-other language in Settings. The upstream zh/en sources are left untouched so
-upstream syncs stay mergeable.
+(`shared/fork-defaults.ts`, `FORK_DEFAULT_LOCALE`). The language pickers
+(sidebar `VI | EN` segment and Settings dropdown) list only `vi-VN` and `en-US`
+(`FORK_SELECTABLE_LOCALES`). The upstream zh/ja/ko dictionaries stay in the code
+so upstream syncs stay mergeable; they are only hidden from the pickers.
+
+## Default and migration
+
+`normalizeForkLocale()` is the single choke point: `en*` becomes `en-US`, every
+other value (missing, `system`, unknown, zh, ja, ko) becomes `vi-VN`. The OS and
+browser language are never consulted. A stored zh-CN preference therefore opens
+as vi-VN; the conversion is in memory only and `~/.opentv/config.json` is not
+rewritten until the user picks a language. The `?lang=<locale>` URL override
+(not persisted) still reaches every bundled locale and is the supported way to
+test or debug zh/ja/ko.
 
 ## How it works
 

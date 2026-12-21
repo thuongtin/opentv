@@ -1,5 +1,5 @@
-import { FORK_DEFAULT_LOCALE } from '../../../shared/fork-defaults.ts';
-export { FORK_DEFAULT_LOCALE };
+import { FORK_DEFAULT_LOCALE, FORK_LOCALE_SHORT_LABELS, FORK_SELECTABLE_LOCALES, normalizeForkLocale } from '../../../shared/fork-defaults.ts';
+export { FORK_DEFAULT_LOCALE, FORK_LOCALE_SHORT_LABELS, FORK_SELECTABLE_LOCALES, normalizeForkLocale };
 
 export const locales = ['zh-CN', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN'] as const;
 export type Locale = typeof locales[number];
@@ -10,14 +10,14 @@ export function matchLanguage(tag?: string | null): Locale | undefined {
   return locales.find(locale => locale.split('-')[0] === base);
 }
 
+/** "System" no longer follows the OS or browser language: this fork always resolves it to the default. */
 export function systemLocale(): Locale {
-  if (typeof navigator === 'undefined') return FORK_DEFAULT_LOCALE;
-  for (const tag of [...(navigator.languages ?? []), navigator.language]) {
-    const locale = matchLanguage(tag);
-    // English system settings fall through to the fork default; pick English explicitly in Settings.
-    if (locale && locale !== 'en-US') return locale;
-  }
   return FORK_DEFAULT_LOCALE;
+}
+
+/** Locale shown for a saved preference; hidden locales (zh, ja, ko) and "system" resolve to the fork default. */
+export function resolveLanguagePreference(preference: LanguagePreference | string | null | undefined): Locale {
+  return normalizeForkLocale(preference);
 }
 
 export const languageNames: Record<Locale, string> = {

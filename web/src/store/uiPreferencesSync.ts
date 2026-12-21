@@ -13,7 +13,7 @@ import {
 } from '@shared/ui-preferences';
 import { api } from '../api/client';
 import { getHost, nativeLocale } from '../host';
-import { matchLanguage, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
+import { matchLanguage, normalizeForkLocale, type LanguagePreference, type Locale } from '../i18n/locale';
 import type { CanvasInputMode, CanvasScrollbarMode } from '../utils/canvasInput';
 import type { ThemeMode } from 'open-design-ui/dark-mode';
 import type { Preferences } from './preferences';
@@ -130,8 +130,8 @@ export function createUiPreferencesSync(options: {
   const host = getHost();
   const desktop = host.surface === 'desktop';
   // Inspect the origin before preference migration writes any new keys.
-  const fallback = desktop && (host.resumeLocale || !preferences.hasStoredData?.())
-    ? host.startupLocale ?? systemLocale() : FORK_DEFAULT_LOCALE;
+  // Fresh installs, missing and unknown values use the fork default; the OS language is ignored.
+  const fallback = FORK_DEFAULT_LOCALE;
   const bootstrappedUi = readBootstrappedUiPreferencesFromDocument();
   const initialSynced = readSyncedMap(preferences);
   const initialSyncedUpdates: Record<string, string> = {};
@@ -194,9 +194,15 @@ export function createUiPreferencesSync(options: {
     return fallback;
   }
 
+  // An explicit ?lang= URL override may select any bundled locale (tests, debugging); saved values may not.
+  function initialLocale(): LanguagePreference {
+    const resolved = resolveInitial('locale', fallback);
+    return readQueryLanguageOverride() === resolved ? resolved : normalizeForkLocale(resolved);
+  }
+
   const initial: InitialUiPrefs = {
     theme: resolveInitial('theme', 'dark'),
-    languagePreference: resolveInitial('locale', fallback),
+    languagePreference: initialLocale(),
     canvasInputMode: resolveInitial('canvasInputMode', 'auto'),
     canvasScrollbarMode: resolveInitial('canvasScrollbarMode', 'auto'),
     canvasMinimapVisible: resolveInitial('canvasMinimapVisible', false),
@@ -204,7 +210,7 @@ export function createUiPreferencesSync(options: {
   };
 
   const choice = initial.languagePreference;
-  const resolved = choice === 'system' ? systemLocale() : choice;
+  const resolved = choice === 'system' ? normalizeForkLocale(choice) : choice;
   if (desktop && host.startupLocale !== resolved && host.available(nativeLocale)) {
     // A pre-7406 choice can only be read once the workspace origin is loaded.
     // Update the menu before rendering instead of waiting for a React effect.
@@ -330,9 +336,9 @@ export function createUiPreferencesSync(options: {
             } catch {
               // fail-open: config.json already contains the confirmed language.
             }
-            if (confirmed !== choice) {
-              const locale = confirmed === 'system' ? systemLocale() : confirmed;
-              callbacks.applyPatch({ languagePreference: confirmed, locale });
+            const locale = normalizeForkLocale(confirmed);
+            if (locale !== choice) {
+              callbacks.applyPatch({ languagePreference: locale, locale });
               callbacks.applyLocale(locale);
             }
           });
@@ -382,8 +388,8 @@ export function createUiPreferencesSync(options: {
               statePatch.theme = mode;
               callbacks.applyTheme(mode);
             } else if (key === 'locale') {
-              const pref = serverVal as LanguagePreference;
-              const resolvedLocale = pref === 'system' ? systemLocale() : pref;
+              const pref = normalizeForkLocale(serverVal);
+              const resolvedLocale = pref;
               statePatch.languagePreference = pref;
               statePatch.locale = resolvedLocale;
               callbacks.applyLocale(resolvedLocale);

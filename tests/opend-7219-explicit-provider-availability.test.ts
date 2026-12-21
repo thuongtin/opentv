@@ -1267,6 +1267,7 @@ describe('OPEND-7219 explicit BYOK provider availability & routing', () => {
     page.setDefaultTimeout(12_000);
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('opentv.locale', 'zh-CN');
+      const url = new URL(location.href); url.searchParams.set('lang', 'zh-CN'); history.replaceState(null, '', url);
     });
 
     await page.setRequestInterception(true);

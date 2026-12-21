@@ -467,7 +467,7 @@ describe('OPEND-7091 Share Bundle & Export Modal', () => {
     await page.evaluate((prefix) => {
       localStorage.setItem(prefix + 'locale', 'zh-CN');
     }, storagePrefix);
-    await page.goto(`${urlA}/projects/${project.id}/canvas/${canvas.id}`, {
+    await page.goto(`${urlA}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`, {
       waitUntil: 'networkidle2',
       timeout: 20_000,
     });

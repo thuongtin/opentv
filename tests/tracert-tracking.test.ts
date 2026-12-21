@@ -2559,7 +2559,7 @@ exec sleep 30`);
         10_000,
       );
       await page.keyboard.press('Escape');
-      const collapse = 'button[aria-label="收起对话面板"],button[aria-label="Collapse panel"]';
+      const collapse = 'button[aria-label="收起对话面板"],button[aria-label="Collapse panel"],button[aria-label="Thu gọn bảng"]';
       if (await page.$(collapse)) await page.click(collapse);
       const reopen = '[data-testid="reopen-agent-btn"]';
       await page.waitForSelector(reopen, { visible: true });
