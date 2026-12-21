@@ -1,9 +1,11 @@
+import { uiEnglish } from '../../../shared/node-validation-locale.ts';
 import { localH3WeightMessage } from '../../../shared/media-limit.ts';
 import type { TranslationDict } from '../i18n/index.ts';
 import { DISPLAY_NAMES } from '../../../shared/brand.ts';
 import { contentPolicyCategory } from '../../../shared/content-policy.ts';
 import { outputPolicyNotice } from '../i18n/content-policy.ts';
 import type { Locale } from '../i18n/locale.ts';
+import { containsHan, localizeServerErrorMessage } from './serverErrorCopy.ts';
 import {
   isOpenDesignVideoDownloadAuthExpiredMessage,
   isOpenDesignVideoDownloadError,
@@ -107,10 +109,6 @@ function looksTechnical(raw: string): boolean {
     /\bparameters\.[a-z_]+\b/i.test(raw) ||
     /\btask_id\b/i.test(raw)
   );
-}
-
-function hasCjk(text: string): boolean {
-  return /[\u4e00-\u9fff]/.test(text);
 }
 
 function formatByErrorCode(code: UserErrorCode, raw: string, isZh: boolean): string {
@@ -533,7 +531,12 @@ export function formatUserError(
     return isZh ? '操作未能完成，请稍后重试' : 'Something went wrong. Please try again.';
   }
 
+  // Server messages that carry Chinese text must not reach a non-Chinese UI verbatim.
+  if (!isZh && containsHan(raw)) {
+    const localized = localizeServerErrorMessage(raw, locale, uiEnglish);
+    if (localized) return localized;
+    return uiEnglish(context === 'node' ? 'Generation failed. Please try again.' : 'Something went wrong. Please try again.');
+  }
   // Preserve already-clean human-readable messages (e.g., localized validation errors)
-  if (isZh && hasCjk(raw)) return raw;
   return raw;
 }

@@ -10,6 +10,7 @@ import { durationLabel, shootingDurations, supportsTimedTakes } from '@shared/ad
 import { useAppStore } from '../../store/useAppStore';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { reviewNotice, reviewOptions } from './film-review';
+import { displayPriceLabel } from '../../utils/priceLabel';
 
 export function useProductionModels() {
   const models = useAppStore(s => s.models);
@@ -48,7 +49,7 @@ export function productionDefaults(list: Catalog, recommendation?: string): Adap
 }
 
 export function modelOption(m: ModelDescriptor) {
-  const price = m.priceLabel && !['OpenDesign Cloud', 'TBD'].includes(m.priceLabel) ? m.priceLabel : '价格未知';
+  const price = m.priceLabel && !['OpenDesign Cloud', 'TBD'].includes(m.priceLabel) ? displayPriceLabel(m.priceLabel) : '价格未知';
   const duration = m.modality === 'video' && durationLabel(shootingDurations(m));
   const label = [m.displayName, requiresDirect(m) && '仅文生视频', duration, m.modality === 'video' && m.supportsAudioOutput && '支持原声', price]
     .filter(Boolean).join(' · ');

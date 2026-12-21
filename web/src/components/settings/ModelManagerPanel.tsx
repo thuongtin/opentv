@@ -24,6 +24,7 @@ import { formatUserError } from '../../utils/errorDisplay';
 import { LocalH3Card } from './LocalH3Card';
 import { ProviderAvatar } from '../common/BrandIcons';
 import { SelectDropdown } from '../common/SelectDropdown';
+import { displayPriceLabel } from '../../utils/priceLabel';
 
 export function ModelManagerPanel() {
   const t = useI18n();
@@ -590,7 +591,7 @@ export function ModelManagerPanel() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-6)', flexShrink: 0 }}>
-                  {m.priceLabel && <span className="otv-badge otv-badge-gold">{m.priceLabel}</span>}
+                  {m.priceLabel && <span className="otv-badge otv-badge-gold">{displayPriceLabel(m.priceLabel)}</span>}
                   <span className="otv-badge">{m.providerId}</span>
                 </div>
               </div>

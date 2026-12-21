@@ -1,0 +1,329 @@
+{
+ "rows": [
+  {
+   "re": "^等待视频并发位…?$",
+   "en": "Waiting for a video slot…",
+   "vi": "Đang chờ lượt tạo video…"
+  },
+  {
+   "re": "^正在执行 (.+?)\\.\\.\\.$",
+   "en": "Running $1...",
+   "vi": "Đang chạy $1..."
+  },
+  {
+   "re": "^已取回原视频 / Original video recovered$",
+   "en": "Original video recovered",
+   "vi": "Đã lấy lại video gốc"
+  },
+  {
+   "re": "^生成完成$",
+   "en": "Generation complete",
+   "vi": "Đã tạo xong"
+  },
+  {
+   "re": "^开始运行工作流（共 (\\d+) 个节点）$",
+   "en": "Workflow started ($1 nodes)",
+   "vi": "Bắt đầu chạy workflow ($1 node)"
+  },
+  {
+   "re": "^画布中没有可运行的节点$",
+   "en": "No runnable nodes on the canvas",
+   "vi": "Canvas không có node nào để chạy"
+  },
+  {
+   "re": "^正在核对相邻首帧的人物、动作和道具…?$",
+   "en": "Checking characters, actions and props across adjacent first frames…",
+   "vi": "Đang đối chiếu nhân vật, hành động và đạo cụ giữa các khung đầu liền kề…"
+  },
+  {
+   "re": "^排队等待中…?$",
+   "en": "Waiting in queue…",
+   "vi": "Đang xếp hàng chờ…"
+  },
+  {
+   "re": "^已完成 (\\d+)/(\\d+) 个节点$",
+   "en": "Completed $1/$2 nodes",
+   "vi": "Đã xong $1/$2 node"
+  },
+  {
+   "re": "^已取消$",
+   "en": "Cancelled",
+   "vi": "Đã hủy"
+  },
+  {
+   "re": "^工作流执行完成 \\((\\d+)/(\\d+)\\)$",
+   "en": "Workflow finished ($1/$2)",
+   "vi": "Workflow đã chạy xong ($1/$2)"
+  },
+  {
+   "re": "^云端排队中（已等待 (.+?)）$",
+   "en": "Queued in the cloud (waited $1)",
+   "vi": "Đang xếp hàng trên đám mây (đã chờ $1)"
+  },
+  {
+   "re": "^云端处理中（已等待 (.+?)）$",
+   "en": "Processing in the cloud (waited $1)",
+   "vi": "Đám mây đang xử lý (đã chờ $1)"
+  },
+  {
+   "re": "^云端生成中（已等待 (.+?)）$",
+   "en": "Generating in the cloud (waited $1)",
+   "vi": "Đám mây đang tạo (đã chờ $1)"
+  },
+  {
+   "re": "^云端轮询中（已等待 (.+?)）$",
+   "en": "Polling the cloud (waited $1)",
+   "vi": "Đang hỏi trạng thái đám mây (đã chờ $1)"
+  },
+  {
+   "re": "^云端正在确认任务状态（已等待 (.+?)）$",
+   "en": "Confirming task status in the cloud (waited $1)",
+   "vi": "Đám mây đang xác nhận trạng thái tác vụ (đã chờ $1)"
+  },
+  {
+   "re": "^会员权益服务暂时不可用，正在重试原图片请求…?$",
+   "en": "Membership service unavailable, retrying the image request…",
+   "vi": "Dịch vụ quyền lợi thành viên tạm thời không dùng được, đang thử lại yêu cầu ảnh…"
+  },
+  {
+   "re": "^已提交云端，正在生成图片\\.\\.\\.$",
+   "en": "Submitted to the cloud, generating the image...",
+   "vi": "Đã gửi lên đám mây, đang tạo ảnh..."
+  },
+  {
+   "re": "^图片已生成，正在下载\\.\\.\\.$",
+   "en": "Image generated, downloading...",
+   "vi": "Đã tạo xong ảnh, đang tải xuống..."
+  },
+  {
+   "re": "^云端提交状态确认中（(.+?)），正在自动同步任务结果\\.\\.\\.$",
+   "en": "Confirming the cloud submission ($1), syncing the result automatically...",
+   "vi": "Đang xác nhận lần gửi lên đám mây ($1), tự động đồng bộ kết quả..."
+  },
+  {
+   "re": "^已提交云端，正在排队生成视频\\.\\.\\.$",
+   "en": "Submitted to the cloud, queued for video generation...",
+   "vi": "Đã gửi lên đám mây, đang xếp hàng tạo video..."
+  },
+  {
+   "re": "^视频已生成，正在下载成片\\.\\.\\.$",
+   "en": "Video generated, downloading the clip...",
+   "vi": "Đã tạo xong video, đang tải thành phẩm..."
+  },
+  {
+   "re": "^视频已生成，正在重新下载原视频，无需重拍…?$",
+   "en": "Video generated, re-downloading the original, no reshoot needed…",
+   "vi": "Đã tạo xong video, đang tải lại video gốc, không cần quay lại…"
+  },
+  {
+   "re": "^正在核对上一段.*$",
+   "en": "Checking the previous segment…",
+   "vi": "Đang đối chiếu đoạn trước…"
+  },
+  {
+   "re": "^Submitting video job to Muse Pool gateway\\.\\.\\.$",
+   "en": "Submitting video job to Muse Pool",
+   "vi": "Đang gửi tác vụ video tới Muse Pool..."
+  },
+  {
+   "re": "^Muse Pool rendering ?(\\d+%)? ?\\((.*?)\\)\\.\\.\\.$",
+   "en": "Muse Pool rendering $1",
+   "vi": "Muse Pool đang dựng $1"
+  },
+  {
+   "re": "^Muse Accounts restarted before the video job reached the service\\. Sending it again\\.\\.\\.$",
+   "en": "Muse Accounts restarted, sending the video job again...",
+   "vi": "Muse Accounts đã khởi động lại, đang gửi lại tác vụ video..."
+  },
+  {
+   "re": "^Generating image via Muse Pool gateway\\.\\.\\.$",
+   "en": "Generating image via Muse Pool",
+   "vi": "Đang tạo ảnh qua Muse Pool..."
+  },
+  {
+   "re": "^Waiting for Muse Accounts to reconnect\\. Keep Muse Accounts open\\.\\.\\.$",
+   "en": "Waiting for Muse Accounts to reconnect. Keep Muse Accounts open...",
+   "vi": "Đang chờ Muse Accounts kết nối lại. Hãy giữ Muse Accounts đang mở..."
+  },
+  {
+   "re": "^Submitting video job to Tela server\\.\\.\\.$",
+   "en": "Submitting video job to Tela",
+   "vi": "Đang gửi tác vụ video tới máy chủ Tela..."
+  },
+  {
+   "re": "^Tela rendering ?(\\d+%)? ?\\((.*?)\\)\\.\\.\\.$",
+   "en": "Tela rendering $1",
+   "vi": "Tela đang dựng $1"
+  },
+  {
+   "re": "^Editing image via Tela server\\.\\.\\.$",
+   "en": "Editing image via Tela",
+   "vi": "Đang sửa ảnh qua máy chủ Tela..."
+  },
+  {
+   "re": "^Generating image via Tela server\\.\\.\\.$",
+   "en": "Generating image via Tela",
+   "vi": "Đang tạo ảnh qua máy chủ Tela..."
+  },
+  {
+   "re": "^Submitting workflow to local server\\.\\.\\.$",
+   "en": "Submitting workflow to the local server...",
+   "vi": "Đang gửi workflow tới máy chủ cục bộ..."
+  },
+  {
+   "re": "^Queued local job .*?\\.\\.\\.$",
+   "en": "Queued on the local server...",
+   "vi": "Đã xếp hàng trên máy chủ cục bộ..."
+  },
+  {
+   "re": "^Generating locally .*?\\.\\.\\.$",
+   "en": "Generating locally...",
+   "vi": "Đang tạo cục bộ..."
+  },
+  {
+   "re": "^Local generation complete$",
+   "en": "Local generation complete",
+   "vi": "Đã tạo xong trên máy"
+  },
+  {
+   "re": "^Submitting video job to SGLang server\\.\\.\\.$",
+   "en": "Submitting video job to SGLang",
+   "vi": "Đang gửi tác vụ video tới máy chủ SGLang..."
+  },
+  {
+   "re": "^SGLang job .*?: ?(.*?)\\.\\.\\.$",
+   "en": "SGLang job running",
+   "vi": "Tác vụ SGLang đang chạy"
+  },
+  {
+   "re": "^Running h3(?:\\.c|-ncnn-vulkan) \\((?:.*?, )?(\\d+x\\d+), (\\d+) frames\\)\\.\\.\\.$",
+   "en": "Running local render ($1, $2 frames)...",
+   "vi": "Đang dựng cục bộ ($1, $2 khung)..."
+  },
+  {
+   "re": "^Uploading first frame to local server\\.\\.\\.$",
+   "en": "Uploading the first frame to the local server...",
+   "vi": "Đang tải khung đầu lên máy chủ cục bộ..."
+  },
+  {
+   "re": "^Uploading last frame to local server\\.\\.\\.$",
+   "en": "Uploading the last frame to the local server...",
+   "vi": "Đang tải khung cuối lên máy chủ cục bộ..."
+  },
+  {
+   "re": "^已完成$",
+   "en": "Completed",
+   "vi": "Đã hoàn tất"
+  },
+  {
+   "re": "^生成完成$",
+   "en": "Generation complete",
+   "vi": "Đã tạo xong"
+  },
+  {
+   "re": "^已取消$",
+   "en": "Cancelled",
+   "vi": "Đã hủy"
+  },
+  {
+   "re": "^已取回原视频 / Original video recovered$",
+   "en": "Original video recovered",
+   "vi": "Đã lấy lại video gốc"
+  }
+ ],
+ "statuses": {
+  "submitting": [
+   "submitting",
+   "đang gửi"
+  ],
+  "processing": [
+   "processing",
+   "đang xử lý"
+  ],
+  "queued": [
+   "queued",
+   "đang xếp hàng"
+  ],
+  "pending": [
+   "pending",
+   "đang chờ"
+  ],
+  "running": [
+   "running",
+   "đang chạy"
+  ],
+  "starting": [
+   "starting",
+   "đang khởi động"
+  ],
+  "in_progress": [
+   "in progress",
+   "đang xử lý"
+  ],
+  "created": [
+   "created",
+   "đã tạo tác vụ"
+  ],
+  "succeeded": [
+   "succeeded",
+   "đã xong"
+  ],
+  "completed": [
+   "completed",
+   "đã xong"
+  ]
+ },
+ "templates": {
+  "image": [
+   "Generating image ($1 · $2)...",
+   "Đang tạo ảnh ($1 · $2)..."
+  ],
+  "video": [
+   "Generating video ($1 · $2)...",
+   "Đang tạo video ($1 · $2)..."
+  ],
+  "audio": [
+   "Generating audio ($1 · $2)...",
+   "Đang tạo âm thanh ($1 · $2)..."
+  ],
+  "text": [
+   "Generating text ($1 · $2)...",
+   "Đang tạo văn bản ($1 · $2)..."
+  ]
+ },
+ "elapsed": {
+  "s": [
+   "{n}s",
+   "{n} giây"
+  ],
+  "ms": [
+   "{m}m {s}s",
+   "{m} phút {s} giây"
+  ],
+  "m": [
+   "{m} min",
+   "{m} phút"
+  ]
+ },
+ "generic": [
+  "Working...",
+  "Đang xử lý..."
+ ],
+ "patterns": {
+  "modality": "^生成(图片|视频|音频|文本)中 \\((.*?) · (\\d+)s\\)\\.\\.\\.$",
+  "elapsedMs": "(\\d+) 分 (\\d+) 秒",
+  "elapsedMin": "(\\d+) 分钟",
+  "elapsedSec": "(\\d+) 秒",
+  "secondsInput": "{n} 秒"
+ },
+ "modalityKeys": {
+  "图片": "image",
+  "视频": "video",
+  "音频": "audio",
+  "文本": "text"
+ },
+ "viaPrefix": [
+  "via",
+  "qua"
+ ]
+}

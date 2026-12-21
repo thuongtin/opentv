@@ -1,4 +1,4 @@
-import interactiveCopy from "./interactive-copy.json" with { type: "json" };
+import { validationCopyView } from "./interactive-copy-locale.ts";
 import { createPlaySession, getStoryEdges, getVisibleChoices, resolveBranchInteraction, stepPlaySession } from './interactive-engine.ts';
 import type {
   EndingVariableRange, InteractiveStoryDocument, PlayAction, PlaySessionState,
@@ -202,7 +202,7 @@ function includeEnding(range: EndingVariableRange, state: PlaySessionState) {
   }
 }
 
-const copy = interactiveCopy.validation;
+const copy = validationCopyView;
 
 function validationText(
   text: { message: string; fixHint: string },

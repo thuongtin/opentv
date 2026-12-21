@@ -1,5 +1,6 @@
 import templateData from "./interactive-templates.json" with { type: "json" };
-import interactiveCopy from "./interactive-copy.json" with { type: "json" };
+import { storyCopyFor, storyCopyView } from "./interactive-copy-locale.ts";
+import { FORK_DEFAULT_LOCALE } from "./fork-defaults.ts";
 import { autoLayoutStoryNodes, getStoryEdges } from './interactive-engine.ts';
 import { INTERACTIVE_SCHEMA_VERSION } from './interactive-types.ts';
 import type {
@@ -181,17 +182,18 @@ function renderFrame(spec: FrameSpec): string {
   }
 }
 
-type StoryOptions = { projectId: string; storyId?: string; title?: string; sourceCanvasId?: string };
+type StoryOptions = { projectId: string; storyId?: string; title?: string; sourceCanvasId?: string; locale?: string };
 
 export function createBlankStory(opts: StoryOptions & { aspectRatio?: StoryAspectRatio }): InteractiveStoryDocument {
   const now = new Date().toISOString();
   const startNodeId = 'scene-1';
+  const storyCopy = storyCopyFor(opts.locale ?? FORK_DEFAULT_LOCALE);
   return {
     schemaVersion: INTERACTIVE_SCHEMA_VERSION, storyVersion: 1, id: opts.storyId ?? `story-${crypto.randomUUID()}`,
     projectId: opts.projectId, sourceCanvasId: opts.sourceCanvasId, sourceKind: 'blank',
-    title: opts.title ?? interactiveCopy.story.untitled, aspectRatio: opts.aspectRatio ?? '16:9', createdAt: now, updatedAt: now,
+    title: opts.title ?? storyCopy.untitled, aspectRatio: opts.aspectRatio ?? '16:9', createdAt: now, updatedAt: now,
     startNodeId, variables: [], nodes: [{
-      id: startNodeId, code: '01', title: interactiveCopy.story.opening, role: 'main', position: { x: 64, y: 64 },
+      id: startNodeId, code: '01', title: storyCopy.opening, role: 'main', position: { x: 64, y: 64 },
       media: { kind: 'placeholder', durationMs: 8000 }, events: [], choices: [],
     }],
   };
@@ -265,7 +267,7 @@ export const INTERACTIVE_TEMPLATES: InteractiveTemplateMeta[] = definitions.map(
 
 export function createStoryFromTemplate(templateId: string, opts: StoryOptions): InteractiveStoryDocument {
   const template = definitions.find(item => item.meta.id === templateId);
-  if (!template) throw new Error(`${interactiveCopy.story.unknownTemplate} ${templateId}`);
+  if (!template) throw new Error(`${storyCopyView.unknownTemplate} ${templateId}`);
   const { nodes, variables, cast, production } = structuredClone(template);
   const startNodeId = nodes[0].id;
   return {

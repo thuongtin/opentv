@@ -27,8 +27,8 @@ import { ModelAvatar, ProviderAvatar } from '../common/BrandIcons';
 import { TextTargetLabel, useTextTarget } from '../agent/TextService';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { formatUsd, formatWorkspaceScope } from '../../utils/accountBilling';
+import { displayPriceLabel } from '../../utils/priceLabel';
 const MODEL_BATCH_SIZE = 100;
-
 type ModalityFilter = 'all' | ModelModality;
 
 export function ModelProvidersSection() {
@@ -966,7 +966,7 @@ export function ModelProvidersSection() {
                     const typeLabel = modalityTabs.find(tab => tab.id === m.modality)?.label ?? m.modality;
                     const meta = [
                       m.id,
-                      m.priceLabel === 'TBD' && isZh ? '估价待定' : m.priceLabel,
+                      m.priceLabel === 'TBD' && isZh ? '估价待定' : displayPriceLabel(m.priceLabel),
                       !available && m.disabledReason,
                     ].filter(Boolean).join(' · ');
                     const defaultLabel = isZh ? `将 ${m.name} 设为默认${typeLabel}模型` : `Set ${m.name} as the default ${m.modality} model`;

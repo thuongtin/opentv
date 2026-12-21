@@ -40,7 +40,7 @@ import { trackUiClick } from '@/tracking/tracert';
 import { useElementViewed } from '@/tracking/useElementViewed';
 import { LazyStyle } from '@/components/common/LazyStyle';
 import agentPanelCss from './agent-panel.css?inline';
-
+import { displayPriceLabel } from '../../utils/priceLabel';
 const FAVORITES_KEY = 'agent.favorites.v1';
 const MEMORY_KEY = 'agent.memory.v1';
 const FAVORITES_TAB_ID = '__favorites__';
@@ -1063,7 +1063,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
                                       <strong className="otv-truncate">{item.label}</strong>
                                       {nativeMeta?.priceLabel && !isDisabledModel && (
                                         <span className="otv-picker-tag" data-tone="price">
-                                          {nativeMeta.priceLabel}
+                                          {displayPriceLabel(nativeMeta.priceLabel)}
                                         </span>
                                       )}
                                       {isDisabledModel && (

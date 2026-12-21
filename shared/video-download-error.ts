@@ -1,4 +1,5 @@
 import videoErrorCopy from './video-error-copy.json' with { type: 'json' };
+import { uiEnglish } from './node-validation-locale.ts';
 
 const VIDEO_DOWNLOAD_RE = /opendesign\s+video\s+download/i;
 const VIDEO_DOWNLOAD_AUTH_RE = /\bHTTP\s*401\b|session[_\s]*expired|auth[_\s]*expired/i;
@@ -28,20 +29,22 @@ export function isOpenDesignVideoDownloadAuthExpiredMessage(value: string): bool
 
 const localeForBoolean = { false: 'en-US', true: 'zh-CN' } as const;
 
+function pickMessage(messages: Record<string, string>, locale: string | boolean): string {
+  if (typeof locale === 'boolean') {
+    // Boolean callers only know zh vs "everything else"; the web runtime localizes the English text.
+    return locale ? messages[localeForBoolean.true] : uiEnglish(messages[localeForBoolean.false]);
+  }
+  return messages[locale] ?? messages['en-US'];
+}
+
 export function videoDownloadFailureMessage(locale: string | boolean): string {
-  const key = typeof locale === 'boolean' ? localeForBoolean[String(locale) as 'false' | 'true'] : locale;
-  const messages = videoErrorCopy.videoDownloadFailed as Record<string, string>;
-  return messages[key] ?? messages['en-US'];
+  return pickMessage(videoErrorCopy.videoDownloadFailed, locale);
 }
 
 export function videoDownloadAdaptRecoveryMessage(locale: string | boolean): string {
-  const key = typeof locale === 'boolean' ? localeForBoolean[String(locale) as 'false' | 'true'] : locale;
-  const messages = videoErrorCopy.videoDownloadAdaptRecovery as Record<string, string>;
-  return messages[key] ?? messages['en-US'];
+  return pickMessage(videoErrorCopy.videoDownloadAdaptRecovery, locale);
 }
 
 export function videoDownloadAuthExpiredMessage(locale: string | boolean): string {
-  const key = typeof locale === 'boolean' ? localeForBoolean[String(locale) as 'false' | 'true'] : locale;
-  const messages = videoErrorCopy.videoDownloadAuthExpired as Record<string, string>;
-  return messages[key] ?? messages['en-US'];
+  return pickMessage(videoErrorCopy.videoDownloadAuthExpired, locale);
 }

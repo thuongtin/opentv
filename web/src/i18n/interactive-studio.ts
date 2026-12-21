@@ -677,6 +677,8 @@ function withViStats<T extends StatsCopy>(copy: T): T {
   if (cached) return cached as T;
   const patched = {
     ...copy,
+    // Child components feed `locale` back into the copy getters, so it must stay vi-VN or they fall back to English.
+    locale: 'vi-VN',
     hub: {
       ...copy.hub,
       templateStats: (template: InteractiveTemplateMeta) =>

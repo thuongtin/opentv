@@ -1,14 +1,17 @@
 {
   "empty": {
     "en-US": "DSH returned no text. Try generating again.",
-    "zh-CN": "DSH 未返回文本，请重新生成。"
+    "zh-CN": "DSH 未返回文本，请重新生成。",
+    "vi-VN": "DSH không trả về văn bản. Hãy thử tạo lại."
   },
   "interrupted": {
     "en-US": "DSH failed partway through text generation. Try generating again.",
-    "zh-CN": "DSH 文本生成中途失败，请重新生成。"
+    "zh-CN": "DSH 文本生成中途失败，请重新生成。",
+    "vi-VN": "DSH bị lỗi giữa chừng khi tạo văn bản. Hãy thử tạo lại."
   },
   "failed": {
     "en-US": "DSH text generation failed. Try generating again.",
-    "zh-CN": "DSH 文本生成失败，请重新生成。"
+    "zh-CN": "DSH 文本生成失败，请重新生成。",
+    "vi-VN": "Tạo văn bản bằng DSH thất bại. Hãy thử tạo lại."
   }
 }

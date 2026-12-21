@@ -1,0 +1,640 @@
+[
+ {
+  "match": "缺少改编剧本或剪辑器，请重新打开项目。",
+  "en": "The adaptation script or editor is missing. Reopen the project.",
+  "vi": "Thiếu kịch bản chuyển thể hoặc trình dựng. Hãy mở lại dự án."
+ },
+ {
+  "match": "请等当前任务结束后再切换模型。",
+  "en": "Wait for the current task to finish before switching models.",
+  "vi": "Hãy đợi tác vụ hiện tại kết thúc rồi mới đổi model."
+ },
+ {
+  "match": "请选支持连续表演原声和剧本时长的视频模型。",
+  "en": "Pick a video model that supports continuous performance, original audio and the script duration.",
+  "vi": "Hãy chọn model video hỗ trợ diễn liên tục, âm thanh gốc và độ dài của kịch bản."
+ },
+ {
+  "match": "已有视频或配音，请从选角与剧本重新开拍以切换声音模式。",
+  "en": "Video or voiceover already exists. Restart from casting and script to switch the sound mode.",
+  "vi": "Đã có video hoặc lồng tiếng. Hãy quay lại từ bước chọn vai và kịch bản để đổi chế độ âm thanh."
+ },
+ {
+  "match": "请选择明确支持文生视频的可用模型。",
+  "en": "Pick an available model that explicitly supports text-to-video.",
+  "vi": "Hãy chọn model khả dụng có hỗ trợ rõ ràng tạo video từ văn bản."
+ },
+ {
+  "match": "已使用人物参考或已有画面，请保留当前拍摄方式。",
+  "en": "Character references or footage are already in use. Keep the current shooting mode.",
+  "vi": "Đã dùng ảnh tham chiếu nhân vật hoặc đã có hình ảnh. Hãy giữ nguyên cách quay hiện tại."
+ },
+ {
+  "match": "首帧连线已变更，请在画布中检查后再切换。",
+  "en": "The first-frame link has changed. Check the canvas before switching.",
+  "vi": "Đường nối khung hình đầu đã thay đổi. Hãy kiểm tra canvas rồi hãy đổi."
+ },
+ {
+  "match": "请按每行“角色：台词”填写。",
+  "en": "Write one line per row in the form \"Character: line\".",
+  "vi": "Hãy điền mỗi dòng theo dạng \"Nhân vật: thoại\"."
+ },
+ {
+  "match": "这段对白在当前时长内说不完，请精简台词。",
+  "en": "This dialogue cannot be spoken within the current duration. Shorten the lines.",
+  "vi": "Đoạn thoại này không nói hết trong thời lượng hiện tại. Hãy rút gọn lời thoại."
+ },
+ {
+  "match": "Video order already recorded",
+  "en": "The video order is already recorded.",
+  "vi": "Đơn video đã được ghi nhận."
+ },
+ {
+  "match": "Corrupt project file. Invalid JSON.",
+  "en": "The project file is corrupted (invalid JSON).",
+  "vi": "Tệp dự án bị hỏng (JSON không hợp lệ)."
+ },
+ {
+  "match": "Corrupt project file. Expected a JSON object.",
+  "en": "The project file is corrupted (expected a JSON object).",
+  "vi": "Tệp dự án bị hỏng (cần một đối tượng JSON)."
+ },
+ {
+  "match": "Cannot read Ark source image.",
+  "en": "Cannot read the Ark source image. Check the original file.",
+  "vi": "Không đọc được ảnh gốc của Ark. Hãy kiểm tra tệp gốc."
+ },
+ {
+  "match": "Invalid Ark source image.",
+  "en": "The Ark source image is invalid. Pick an image of at most 30 MB.",
+  "vi": "Ảnh gốc của Ark không hợp lệ. Hãy chọn ảnh không quá 30 MB."
+ },
+ {
+  "match": "Invalid or oversized Ark source image.",
+  "en": "The Ark source image is invalid or too large. Pick a valid image of at most 30 MB.",
+  "vi": "Ảnh gốc của Ark không hợp lệ hoặc quá lớn. Hãy chọn ảnh hợp lệ không quá 30 MB."
+ },
+ {
+  "match": "当前视频通道无法提交唇形同步配音，请切换到支持音频输入的 AtlasCloud 模型。",
+  "en": "This video channel cannot take lip-sync voiceover. Switch to an AtlasCloud model that accepts audio input.",
+  "vi": "Kênh video hiện tại không nhận được lồng tiếng khớp môi. Hãy chuyển sang model AtlasCloud hỗ trợ đầu vào âm thanh."
+ },
+ {
+  "match": "当前模型不支持唇形同步，请选择支持唇形同步的模型。",
+  "en": "This model does not support lip sync. Pick a model that does.",
+  "vi": "Model này không hỗ trợ khớp môi. Hãy chọn model có hỗ trợ."
+ },
+ {
+  "match": "Cannot add a duplicate provider.",
+  "en": "A provider with this name already exists. Choose a different name.",
+  "vi": "Nhà cung cấp này đã tồn tại. Hãy chọn tên khác."
+ },
+ {
+  "match": "Cannot save changed provider settings.",
+  "en": "The provider settings have changed. Reload and retry.",
+  "vi": "Cấu hình nhà cung cấp đã thay đổi. Hãy tải lại rồi thử lại."
+ },
+ {
+  "match": "Provider \"([^\"]+)\" is disabled\\.",
+  "en": "Provider \"$1\" is disabled. Enable Volcengine Ark in Model Providers settings.",
+  "vi": "Nhà cung cấp \"$1\" đang tắt. Hãy bật Volcengine Ark trong Cài đặt nhà cung cấp model.",
+  "regex": true
+ },
+ {
+  "match": "Volcengine Ark API key is missing.",
+  "en": "The Volcengine Ark API key is missing. Enable Volcengine Ark in Model Providers settings and add your API key.",
+  "vi": "Thiếu API key của Volcengine Ark. Hãy bật Volcengine Ark trong Cài đặt nhà cung cấp model và nhập API key."
+ },
+ {
+  "match": "OpenDesign text model IDs must start with",
+  "en": "OpenDesign text model IDs must start with \"opendesign:\". Pick an OpenDesign account text model.",
+  "vi": "ID model văn bản OpenDesign phải bắt đầu bằng \"opendesign:\". Hãy chọn model văn bản của tài khoản OpenDesign."
+ },
+ {
+  "match": "请先在设置中启用 OpenDesign。",
+  "en": "Enable OpenDesign in Settings first.",
+  "vi": "Hãy bật OpenDesign trong Cài đặt trước."
+ },
+ {
+  "match": "当前视频通道仅支持一张参考图，请移除多余图片或切换到支持多参考图的通道。",
+  "en": "This video channel accepts only one reference image. Remove the extras or switch to a channel with multi-reference support.",
+  "vi": "Kênh video hiện tại chỉ nhận một ảnh tham chiếu. Hãy bỏ bớt ảnh hoặc chuyển sang kênh hỗ trợ nhiều ảnh tham chiếu."
+ },
+ {
+  "match": "Cannot verify the selected voice.",
+  "en": "Cannot verify the selected voice. Pick another model.",
+  "vi": "Không xác minh được giọng đã chọn. Hãy đổi model."
+ },
+ {
+  "match": "Invalid TTS voice for ([^\\s.]+)\\.",
+  "en": "The voice is not supported by $1. Pick a voice this model supports.",
+  "vi": "Giọng này không được $1 hỗ trợ. Hãy chọn giọng mà model này hỗ trợ.",
+  "regex": true
+ },
+ {
+  "match": "Speech text is empty.",
+  "en": "The speech text is empty. Write the lines first.",
+  "vi": "Văn bản lời thoại đang trống. Hãy nhập lời thoại trước."
+ },
+ {
+  "match": "暂时无法核实 OpenDesign 账号，请稍后重试。",
+  "en": "Cannot verify the OpenDesign account right now. Try again later.",
+  "vi": "Hiện chưa xác minh được tài khoản OpenDesign. Hãy thử lại sau."
+ },
+ {
+  "match": "请先登录 OpenDesign，再继续开拍。",
+  "en": "Sign in to OpenDesign before you continue shooting.",
+  "vi": "Hãy đăng nhập OpenDesign trước khi tiếp tục quay."
+ },
+ {
+  "match": "choose a supported voice for this shot.",
+  "en": "Choose a supported voice for this shot.",
+  "vi": "Hãy chọn giọng được hỗ trợ cho cảnh quay này."
+ },
+ {
+  "match": "请配置 AtlasCloud 密钥或明确选择其他渠道的高清放大模型。",
+  "en": "Configure an AtlasCloud key, or pick an upscaling model from another channel.",
+  "vi": "Hãy cấu hình khóa AtlasCloud hoặc chọn model nâng độ phân giải của kênh khác."
+ },
+ {
+  "match": "高清放大不支持当前规格，请重新选择放大倍率或输出分辨率。",
+  "en": "Upscaling does not support these settings. Pick another scale or output resolution.",
+  "vi": "Tính năng nâng độ phân giải không hỗ trợ thông số hiện tại. Hãy chọn lại tỷ lệ phóng hoặc độ phân giải đầu ra."
+ },
+ {
+  "match": "Missing source image.",
+  "en": "The source image is missing. Check the original file or generate the upstream image first.",
+  "vi": "Thiếu ảnh gốc. Hãy kiểm tra tệp gốc hoặc tạo ảnh ở nút phía trước trước."
+ },
+ {
+  "match": "Choose a supported duration and resolution.",
+  "en": "This shot's duration or resolution is not supported. Pick a compatible setting first.",
+  "vi": "Thời lượng hoặc độ phân giải của cảnh quay này không được hỗ trợ. Hãy chọn thông số tương thích trước."
+ },
+ {
+  "match": "Check the source file before running.",
+  "en": "The input asset cannot be read. Check the original file.",
+  "vi": "Không đọc được tài nguyên đầu vào. Hãy kiểm tra tệp gốc."
+ },
+ {
+  "match": "Recheck the canvas, inputs and available settings.",
+  "en": "The canvas, inputs or available settings have changed. Check them again.",
+  "vi": "Canvas, đầu vào hoặc thông số khả dụng đã thay đổi. Hãy kiểm tra lại."
+ },
+ {
+  "match": "Hermes 目录后缀无效。",
+  "en": "The Hermes directory suffix is invalid.",
+  "vi": "Hậu tố thư mục Hermes không hợp lệ."
+ },
+ {
+  "match": "Hermes 配置目录必须是绝对路径。",
+  "en": "The Hermes config directory must be an absolute path.",
+  "vi": "Thư mục cấu hình Hermes phải là đường dẫn tuyệt đối."
+ },
+ {
+  "match": "Hermes 活动 profile 名称无效。",
+  "en": "The active Hermes profile name is invalid.",
+  "vi": "Tên profile Hermes đang dùng không hợp lệ."
+ },
+ {
+  "match": "Hermes 活动 profile 不存在。",
+  "en": "The active Hermes profile does not exist.",
+  "vi": "Profile Hermes đang dùng không tồn tại."
+ },
+ {
+  "match": "Hermes 配置不是有效的 YAML 映射。",
+  "en": "The Hermes config is not a valid YAML mapping.",
+  "vi": "Cấu hình Hermes không phải là YAML mapping hợp lệ."
+ },
+ {
+  "match": "Hermes 模型和服务商配置必须是映射。",
+  "en": "Hermes model and provider settings must be mappings.",
+  "vi": "Cấu hình model và nhà cung cấp của Hermes phải là mapping."
+ },
+ {
+  "match": "请先升级 Hermes 配置以使用 providers。",
+  "en": "Upgrade the Hermes config before using providers.",
+  "vi": "Hãy nâng cấp cấu hình Hermes trước khi dùng providers."
+ },
+ {
+  "match": "OPENCODE_CONFIG 必须是绝对路径。",
+  "en": "OPENCODE_CONFIG must be an absolute path.",
+  "vi": "OPENCODE_CONFIG phải là đường dẫn tuyệt đối."
+ },
+ {
+  "match": "OpenCode 配置目录必须是绝对路径。",
+  "en": "The OpenCode config directory must be an absolute path.",
+  "vi": "Thư mục cấu hình OpenCode phải là đường dẫn tuyệt đối."
+ },
+ {
+  "match": "OPENCODE_CONFIG_CONTENT 可能覆盖文件设置，请先取消该环境变量。",
+  "en": "OPENCODE_CONFIG_CONTENT may override file settings. Unset this environment variable first.",
+  "vi": "OPENCODE_CONFIG_CONTENT có thể ghi đè cài đặt trong tệp. Hãy bỏ biến môi trường này trước."
+ },
+ {
+  "match": "OpenCode 配置不是有效的 JSONC 对象。",
+  "en": "The OpenCode config is not a valid JSONC object.",
+  "vi": "Cấu hình OpenCode không phải là đối tượng JSONC hợp lệ."
+ },
+ {
+  "match": "OpenCode 服务商配置必须是对象。",
+  "en": "OpenCode provider settings must be an object.",
+  "vi": "Cấu hình nhà cung cấp của OpenCode phải là một đối tượng."
+ },
+ {
+  "match": "OpenCode 服务商列表未允许 OpenDesign GO。",
+  "en": "The OpenCode provider list does not allow OpenDesign GO.",
+  "vi": "Danh sách nhà cung cấp của OpenCode chưa cho phép OpenDesign GO."
+ },
+ {
+  "match": "无法导入服务器本地路径。请上传文件或选择当前项目中的素材。",
+  "en": "cannot import a path on the server. Upload the file or pick an asset from the current project.",
+  "vi": "không thể nhập đường dẫn cục bộ trên máy chủ. Hãy tải tệp lên hoặc chọn tài nguyên trong dự án hiện tại."
+ },
+ {
+  "match": "无法读取 Antigravity 配置，请检查 JSON 格式和文件权限。",
+  "en": "Cannot read the Antigravity config. Check the JSON format and file permissions.",
+  "vi": "Không đọc được cấu hình Antigravity. Hãy kiểm tra định dạng JSON và quyền truy cập tệp."
+ },
+ {
+  "match": "Video order unavailable",
+  "en": "The video order is unavailable.",
+  "vi": "Đơn video không khả dụng."
+ },
+ {
+  "match": "Video node busy",
+  "en": "The video node is running.",
+  "vi": "Node video đang chạy."
+ },
+ {
+  "match": "Video recovery unavailable",
+  "en": "Cannot look up the video order right now.",
+  "vi": "Hiện chưa tra cứu được đơn video."
+ },
+ {
+  "match": "Original video node unavailable",
+  "en": "The original video node no longer exists.",
+  "vi": "Node video gốc không còn tồn tại."
+ },
+ {
+  "match": "Video already running. No new order placed.",
+  "en": "The video is already generating. No duplicate order was placed.",
+  "vi": "Video đang được tạo. Không đặt thêm đơn trùng."
+ },
+ {
+  "match": "Video order changed. Check Jobs again.",
+  "en": "The video order has changed. Check the task queue again.",
+  "vi": "Đơn video đã thay đổi. Hãy kiểm tra lại hàng đợi tác vụ."
+ },
+ {
+  "match": "Cloud task (\\S+) failed\\. No new order placed\\.",
+  "en": "Cloud task $1 did not succeed. No duplicate order was placed.",
+  "vi": "Tác vụ đám mây $1 không thành công. Không đặt thêm đơn trùng.",
+  "regex": true
+ },
+ {
+  "match": "Confirm a new order on the video node. Another charge may apply.",
+  "en": "Confirm a new order on the video node. You may be charged again.",
+  "vi": "Hãy xác nhận đặt đơn mới trên node video. Có thể bị tính phí lần nữa."
+ },
+ {
+  "match": "Video settings changed. Refresh and confirm again.",
+  "en": "The video settings have changed. Refresh and confirm again.",
+  "vi": "Thông số video đã thay đổi. Hãy làm mới và xác nhận lại."
+ },
+ {
+  "match": "工作流已取消",
+  "en": "The workflow was cancelled.",
+  "vi": "Quy trình đã bị hủy."
+ },
+ {
+  "match": "视频提交和扣费状态未知，已暂停后续拍摄。请先核对工作区订单。",
+  "en": "The video submission and charge status is unknown, so later shots are paused. Check the workspace orders first.",
+  "vi": "Không rõ trạng thái gửi video và tính phí nên các cảnh quay sau đã tạm dừng. Hãy đối chiếu đơn hàng của không gian làm việc trước."
+ },
+ {
+  "match": "当前工作区套餐不含此模型。请在「模型与声音设置」更换模型，已完成的素材会保留。",
+  "en": "Your workspace plan does not include this model. Change the model in Model & Voice settings. Finished assets are kept.",
+  "vi": "Gói của không gian làm việc không gồm model này. Hãy đổi model trong Cài đặt model và giọng nói; tài nguyên đã hoàn thành vẫn được giữ."
+ },
+ {
+  "match": "视频订单待确认，已暂停后续拍摄。请先查询原订单。",
+  "en": "The video order is awaiting confirmation, so later shots are paused. Look up the original order first.",
+  "vi": "Đơn video đang chờ xác nhận nên các cảnh quay sau đã tạm dừng. Hãy tra cứu đơn gốc trước."
+ },
+ {
+  "match": "本批生图请求均未成功，已暂停后续生成。请稍后重试或在「模型与声音设置」更换生图模型。",
+  "en": "None of the image requests in this batch succeeded, so later generation is paused. Try again later or change the image model in Model & Voice settings.",
+  "vi": "Tất cả yêu cầu tạo ảnh trong đợt này đều thất bại nên việc tạo tiếp đã tạm dừng. Hãy thử lại sau hoặc đổi model tạo ảnh trong Cài đặt model và giọng nói."
+ },
+ {
+  "match": "第 ([\\d、]+) 段的视频文件或合成连线缺失",
+  "en": "The video file or stitch link is missing for shot $1. Restore the asset or reshoot before stitching.",
+  "vi": "Thiếu tệp video hoặc đường nối ghép của cảnh $1. Hãy khôi phục tài nguyên hoặc quay lại trước khi ghép.",
+  "regex": true
+ },
+ {
+  "match": "第 (\\d+) 段：",
+  "en": "Shot $1: the dialogue lines do not fit. Shorten them or adjust the timing.",
+  "vi": "Cảnh $1: lời thoại chưa khớp. Hãy rút gọn hoặc chỉnh lại thời lượng.",
+  "regex": true
+ },
+ {
+  "match": "本轮指定了多个生成来源，请确认后发送。",
+  "en": "Several generation sources were specified this turn. Confirm before sending.",
+  "vi": "Lượt này chỉ định nhiều nguồn tạo. Hãy xác nhận rồi gửi."
+ },
+ {
+  "match": "本轮文字和菜单指定的媒体来源不同，请统一后发送。",
+  "en": "The text and the menu name different media sources this turn. Make them match before sending.",
+  "vi": "Văn bản và menu chỉ định nguồn media khác nhau trong lượt này. Hãy thống nhất rồi gửi."
+ },
+ {
+  "match": "本轮明确排除了当前媒体来源，请选择其他来源后再发送。",
+  "en": "This turn explicitly excludes the current media source. Pick another source before sending.",
+  "vi": "Lượt này đã loại trừ nguồn media hiện tại. Hãy chọn nguồn khác rồi gửi."
+ },
+ {
+  "match": "本轮设置与发送内容不一致，请核对 Agent、模型、执行范围和来源。",
+  "en": "The settings and the message disagree this turn. Check the Agent, model, run scope and source.",
+  "vi": "Cài đặt và nội dung gửi không khớp trong lượt này. Hãy kiểm tra Agent, model, phạm vi thực thi và nguồn."
+ },
+ {
+  "match": "图片高清放大不支持当前规格，请重新选择放大倍率。",
+  "en": "Image upscaling does not support these settings. Pick another scale.",
+  "vi": "Nâng độ phân giải ảnh không hỗ trợ thông số hiện tại. Hãy chọn lại tỷ lệ phóng."
+ },
+ {
+  "match": "当前视频模型仅支持首尾帧，请选择支持多参考图的视频模型。",
+  "en": "This video model only supports first and last frames. Pick a model that supports multiple reference images.",
+  "vi": "Model video này chỉ hỗ trợ khung hình đầu và cuối. Hãy chọn model hỗ trợ nhiều ảnh tham chiếu."
+ },
+ {
+  "match": "视频高清放大不支持当前规格，请重新选择输出分辨率。",
+  "en": "Video upscaling does not support these settings. Pick another output resolution.",
+  "vi": "Nâng độ phân giải video không hỗ trợ thông số hiện tại. Hãy chọn lại độ phân giải đầu ra."
+ },
+ {
+  "match": "Choose a supported voice for this shot.",
+  "en": "Choose a supported voice for this shot.",
+  "vi": "Hãy chọn giọng được hỗ trợ cho cảnh quay này."
+ },
+ {
+  "match": "Billing workspace changed or unavailable.",
+  "en": "The billing workspace has changed or is unavailable. Confirm again.",
+  "vi": "Không gian làm việc thanh toán đã thay đổi hoặc không khả dụng. Hãy xác nhận lại."
+ },
+ {
+  "match": "Video submission and charge unknown.",
+  "en": "The video submission and charge status is unknown. Check the workspace orders before retrying.",
+  "vi": "Không rõ trạng thái gửi video và tính phí. Hãy đối chiếu đơn hàng của không gian làm việc trước khi thử lại."
+ },
+ {
+  "match": "(\\S+) 最多支持 (\\d+) 张输入图片，请移除多余图片、关闭角色一致性参考或切换模型。",
+  "en": "$1 accepts at most $2 input images. Remove extras, turn off the character-consistency reference or switch models.",
+  "vi": "$1 chỉ nhận tối đa $2 ảnh đầu vào. Hãy bỏ bớt ảnh, tắt ảnh tham chiếu nhất quán nhân vật hoặc đổi model.",
+  "regex": true
+ },
+ {
+  "match": "no supported voice selected.",
+  "en": "No supported voice is selected. Choose a voice for this shot.",
+  "vi": "Chưa chọn giọng được hỗ trợ. Hãy chọn giọng cho cảnh quay này."
+ },
+ {
+  "match": "请先填写配音台词后再生成语音（parameters.text 不能为空）。",
+  "en": "Write the voiceover lines before generating speech (the text cannot be empty).",
+  "vi": "Hãy nhập lời lồng tiếng trước khi tạo giọng nói (văn bản không được để trống)."
+ },
+ {
+  "match": "暂无可用的生图模型，请检查登录和模型供应商设置。",
+  "en": "No image model is available. Check your sign-in and model provider settings.",
+  "vi": "Chưa có model tạo ảnh khả dụng. Hãy kiểm tra đăng nhập và cài đặt nhà cung cấp model."
+ },
+ {
+  "match": "请上传一张角色图片。",
+  "en": "Upload a character image.",
+  "vi": "Hãy tải lên một ảnh nhân vật."
+ },
+ {
+  "match": "(\\d+) 段对白无法重排。请按每行“角色：台词”填写，确认单集能说完。",
+  "en": "$1 dialogue lines cannot be rearranged. Write one line per row as \"Character: line\" and make sure the episode can be spoken in full.",
+  "vi": "$1 đoạn thoại không thể sắp xếp lại. Hãy điền mỗi dòng theo dạng \"Nhân vật: thoại\" và bảo đảm cả tập nói hết được.",
+  "regex": true
+ },
+ {
+  "match": "请选有原声且已公布可用时长的视频模型。",
+  "en": "Pick a video model with original audio and a published usable duration.",
+  "vi": "Hãy chọn model video có âm thanh gốc và đã công bố thời lượng khả dụng."
+ },
+ {
+  "match": "剧本文字含链接或文件路径，请移除后再重排。",
+  "en": "The script text contains a link or file path. Remove it before rearranging.",
+  "vi": "Văn bản kịch bản có liên kết hoặc đường dẫn tệp. Hãy bỏ đi rồi sắp xếp lại."
+ },
+ {
+  "match": "编导未能完成重排，原稿未变。请稍后重试。",
+  "en": "The director could not finish rearranging. The original is unchanged. Try again later.",
+  "vi": "Biên đạo chưa sắp xếp lại xong, bản gốc không đổi. Hãy thử lại sau."
+ },
+ {
+  "match": "无法在当前模型时长内保留原稿。",
+  "en": "The original cannot be kept within this model's duration. It is unchanged; retry or switch models.",
+  "vi": "Không thể giữ nguyên bản gốc trong thời lượng của model này. Bản gốc không đổi; hãy thử lại hoặc đổi model."
+ },
+ {
+  "match": "账号或工作区已切换，已停止后续提交。请确认账号后继续。",
+  "en": "The account or workspace was switched, so later submissions were stopped. Confirm the account to continue.",
+  "vi": "Tài khoản hoặc không gian làm việc đã bị chuyển nên các lần gửi tiếp theo đã dừng. Hãy xác nhận tài khoản rồi tiếp tục."
+ },
+ {
+  "match": "Refresh the model list and try again.",
+  "en": "The model list failed to load. Refresh it and try again.",
+  "vi": "Tải danh sách model thất bại. Hãy làm mới danh sách rồi thử lại."
+ },
+ {
+  "match": "原片时间轴不完整，请重新拆解。",
+  "en": "The source timeline is incomplete. Break it down again.",
+  "vi": "Dòng thời gian của phim gốc chưa đầy đủ. Hãy phân tích lại."
+ },
+ {
+  "match": "本轮指定了多个文本模型，请确认后发送。",
+  "en": "Several text models were specified this turn. Confirm before sending.",
+  "vi": "Lượt này chỉ định nhiều model văn bản. Hãy xác nhận rồi gửi."
+ },
+ {
+  "match": "请先把文件拖进对话。",
+  "en": "Drag the file into the conversation first.",
+  "vi": "Hãy kéo tệp vào cuộc trò chuyện trước."
+ },
+ {
+  "match": "用户取消了该操作",
+  "en": "The user cancelled this action.",
+  "vi": "Người dùng đã hủy thao tác này."
+ },
+ {
+  "match": "Unsupported sourcePath.",
+  "en": "Drag a regular asset into the conversation, or name the full file path to import in this turn.",
+  "vi": "Hãy kéo một tài nguyên thông thường vào cuộc trò chuyện, hoặc nêu đầy đủ đường dẫn tệp cần nhập trong lượt này."
+ },
+ {
+  "match": "对话正在保存或压缩，请稍后重试。",
+  "en": "The conversation is being saved or compacted. Try again shortly.",
+  "vi": "Cuộc trò chuyện đang được lưu hoặc nén. Hãy thử lại sau ít phút."
+ },
+ {
+  "match": "Confirm Full mode before generating.",
+  "en": "Confirm Full mode before generating.",
+  "vi": "Hãy xác nhận bật chế độ Full trước khi tạo."
+ },
+ {
+  "match": "本机 Agent 已切换到其他模型，请核对模型选择后再发送。",
+  "en": "The local Agent switched to another model. Check the model selection before sending.",
+  "vi": "Agent cục bộ đã chuyển sang model khác. Hãy kiểm tra lựa chọn model rồi gửi."
+ },
+ {
+  "match": "本轮 @ 引用和菜单指定的文本模型不同，请统一后发送。",
+  "en": "The @ mention and the menu name different text models this turn. Make them match before sending.",
+  "vi": "Phần @ nhắc đến và menu chỉ định model văn bản khác nhau trong lượt này. Hãy thống nhất rồi gửi."
+ },
+ {
+  "match": "请等当前任务结束后再压缩对话。",
+  "en": "Wait for the current task to finish before compacting the conversation.",
+  "vi": "Hãy đợi tác vụ hiện tại kết thúc rồi mới nén cuộc trò chuyện."
+ },
+ {
+  "match": "没有找到指定镜头。",
+  "en": "The shot was not found.",
+  "vi": "Không tìm thấy cảnh quay đã chọn."
+ },
+ {
+  "match": "当前镜头或首帧连线已变动，请刷新页面并核对剧本。",
+  "en": "The shot or its first-frame link has changed. Refresh the page and check the script.",
+  "vi": "Cảnh quay hoặc đường nối khung hình đầu đã thay đổi. Hãy làm mới trang và kiểm tra lại kịch bản."
+ },
+ {
+  "match": "模型输出未完成，请重试。",
+  "en": "The model output was incomplete. Try again.",
+  "vi": "Đầu ra của model chưa hoàn tất. Hãy thử lại."
+ },
+ {
+  "match": "AI 拆解/改编服务调用失败",
+  "en": "The AI breakdown/adaptation service failed.",
+  "vi": "Dịch vụ AI phân tích/chuyển thể gọi thất bại."
+ },
+ {
+  "match": "请提供视频链接、本地视频、样片或短篇故事中的一项。",
+  "en": "Provide one of: a video link, a local video, a sample clip or a short story.",
+  "vi": "Hãy cung cấp một trong: liên kết video, video cục bộ, clip mẫu hoặc truyện ngắn."
+ },
+ {
+  "match": "上传文件与 SHA-256 指纹不匹配。",
+  "en": "The uploaded file does not match its SHA-256 fingerprint.",
+  "vi": "Tệp tải lên không khớp với mã SHA-256."
+ },
+ {
+  "match": "无法读取内置样片，请换一部样片或上传本地视频。",
+  "en": "Cannot read the bundled sample. Pick another sample or upload a local video.",
+  "vi": "Không đọc được clip mẫu tích hợp. Hãy chọn clip mẫu khác hoặc tải video cục bộ lên."
+ },
+ {
+  "match": "无法读取该视频文件，请确认格式正确。",
+  "en": "Cannot read this video file. Check that the format is correct.",
+  "vi": "Không đọc được tệp video này. Hãy kiểm tra định dạng."
+ },
+ {
+  "match": "请提供至少一秒的有效视频区间。",
+  "en": "Provide a valid video range of at least one second.",
+  "vi": "Hãy cung cấp đoạn video hợp lệ dài ít nhất một giây."
+ },
+ {
+  "match": "无法启动视频分析工具。",
+  "en": "Cannot start the video analysis tool.",
+  "vi": "Không khởi động được công cụ phân tích video."
+ },
+ {
+  "match": "请上传有效的 PNG/JPG/WebP 角色参考图。",
+  "en": "Upload a valid PNG/JPG/WebP character reference image.",
+  "vi": "Hãy tải lên ảnh tham chiếu nhân vật PNG/JPG/WebP hợp lệ."
+ },
+ {
+  "match": "无法解析角色参考图，请换一张清晰的正面人像图。",
+  "en": "Cannot parse the character reference. Use a clear front-facing portrait.",
+  "vi": "Không phân tích được ảnh tham chiếu nhân vật. Hãy dùng ảnh chân dung chính diện rõ nét."
+ },
+ {
+  "match": "换一批建议生成失败，请重试。",
+  "en": "Could not generate a new batch of suggestions. Try again.",
+  "vi": "Không tạo được đợt gợi ý mới. Hãy thử lại."
+ },
+ {
+  "match": "没有找到该版本的拍摄工作流。",
+  "en": "The shooting workflow for this version was not found.",
+  "vi": "Không tìm thấy quy trình quay của phiên bản này."
+ },
+ {
+  "match": "剧本版本已变更，请刷新后重试。",
+  "en": "The script version has changed. Refresh and try again.",
+  "vi": "Phiên bản kịch bản đã thay đổi. Hãy làm mới rồi thử lại."
+ },
+ {
+  "match": "未找到原剧本。",
+  "en": "The original script was not found.",
+  "vi": "Không tìm thấy kịch bản gốc."
+ },
+ {
+  "match": "未找到指定改编建议。",
+  "en": "The selected adaptation suggestion was not found.",
+  "vi": "Không tìm thấy gợi ý chuyển thể đã chọn."
+ },
+ {
+  "match": "请先输入你的自定义改编想法。",
+  "en": "Enter your own adaptation idea first.",
+  "vi": "Hãy nhập ý tưởng chuyển thể của bạn trước."
+ },
+ {
+  "match": "请先指定视频模型。",
+  "en": "Choose a video model first.",
+  "vi": "Hãy chọn model video trước."
+ },
+ {
+  "match": "视频模型当前不可用，请重新选择或使用智能推荐。",
+  "en": "The video model is unavailable. Pick another one or use the smart recommendation.",
+  "vi": "Model video hiện không khả dụng. Hãy chọn lại hoặc dùng gợi ý thông minh."
+ },
+ {
+  "match": "这个模型每镜至少 (\\d+) 秒，请选择自动分镜或减少镜数。",
+  "en": "This model needs at least $1 seconds per shot. Choose auto shot split or use fewer shots.",
+  "vi": "Model này cần tối thiểu $1 giây cho mỗi cảnh quay. Hãy chọn tự động chia cảnh hoặc giảm số cảnh.",
+  "regex": true
+ },
+ {
+  "match": "生成的改编分镜为空，请重试。",
+  "en": "The generated adaptation has no shots. Try again.",
+  "vi": "Phân cảnh chuyển thể được tạo ra bị trống. Hãy thử lại."
+ },
+ {
+  "match": "视频模型当前不可用，请在「模型与声音设置」更换模型。",
+  "en": "The video model is unavailable. Change it in Model & Voice settings.",
+  "vi": "Model video hiện không khả dụng. Hãy đổi model trong Cài đặt model và giọng nói."
+ },
+ {
+  "match": "当前视频模型未声明支持原声，请选择独立配音或更换视频模型。",
+  "en": "This video model does not declare original-audio support. Use a separate voiceover or change the video model.",
+  "vi": "Model video này không khai báo hỗ trợ âm thanh gốc. Hãy dùng lồng tiếng riêng hoặc đổi model video."
+ },
+ {
+  "match": "请为定妆人物使用首帧，或选择支持文生视频的模型。",
+  "en": "Use a first frame for the styled character, or pick a model that supports text-to-video.",
+  "vi": "Hãy dùng khung hình đầu cho nhân vật đã dựng hình, hoặc chọn model hỗ trợ tạo video từ văn bản."
+ },
+ {
+  "match": "当前模型无法按原时长和原声拍完全段。请选支持该时长的有声模型。",
+  "en": "This model cannot cover the full segment at the original duration with original audio. Pick an audio model that supports this duration.",
+  "vi": "Model này không quay trọn đoạn theo thời lượng gốc kèm âm thanh gốc. Hãy chọn model có tiếng hỗ trợ thời lượng này."
+ },
+ {
+  "match": "台词时间有误。",
+  "en": "The dialogue timing is wrong.",
+  "vi": "Thời lượng thoại chưa đúng."
+ }
+]

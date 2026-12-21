@@ -11,6 +11,11 @@ export function registerLocaleReader(reader: () => string): void {
   readLocale = reader;
 }
 
+/** Active UI locale as registered by the app store (empty before registration). */
+export function currentLocale(): string {
+  return readLocale();
+}
+
 export function isVietnamese(): boolean {
   return readLocale() === 'vi-VN';
 }

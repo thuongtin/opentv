@@ -11,6 +11,8 @@ import { viCoverage } from './catalog-coverage.ts';
 import { viLocalH3 } from './catalog-local-h3.ts';
 import { viMisc } from './catalog-misc.ts';
 import { viInteractive } from './catalog-interactive.ts';
+import { viAgentTools } from './catalog-agent-tools.ts';
+import { viSharedCopy } from './catalog-shared-copy.ts';
 
 /**
  * English source text -> Vietnamese. Placeholders `{0}`, `{1}` mark template
@@ -31,4 +33,6 @@ export const viCatalog: Record<string, string> = {
   ...viMisc,
   ...viCoverage,
   ...viLocalH3,
+  ...viSharedCopy,
+  ...viAgentTools,
 };
