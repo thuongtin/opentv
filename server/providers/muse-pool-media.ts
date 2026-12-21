@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { sanitizeProviderErrorMessage } from '../../shared/provider-errors.ts';
+import type { MusePoolReconnectOptions } from './muse-pool-reconnect.ts';
 
 export const DEFAULT_MUSE_POOL_URL = 'http://127.0.0.1:8317/v1';
 
@@ -39,7 +40,7 @@ export interface MusePoolMediaOutput {
   sourceUrl?: string;
 }
 
-export interface MusePoolVideoGenerationOptions {
+export interface MusePoolVideoGenerationOptions extends MusePoolReconnectOptions {
   baseUrl?: string;
   apiKey?: string;
   model: string;
@@ -67,7 +68,7 @@ export interface MusePoolVideoGenerationOptions {
   ) => Promise<MusePoolMediaInput>;
 }
 
-export interface MusePoolImageGenerationOptions {
+export interface MusePoolImageGenerationOptions extends MusePoolReconnectOptions {
   baseUrl?: string;
   apiKey?: string;
   model: string;

@@ -382,12 +382,12 @@ describe('Muse Pool Property, State-Permutation, and Loopback Security Suite', (
       assert.ok(!testRes.message.includes(b64Token));
 
       await assert.rejects(
-        () => generateLocalVideo({ providerId: 'muse-pool', baseUrl, apiKey: SECRET_TOKEN, notes: 'engine=muse-pool', model: 'muse-pool/muse-video-2.0', prompt: 'leak test' }),
+        () => generateLocalVideo({ providerId: 'muse-pool', baseUrl, apiKey: SECRET_TOKEN, notes: 'engine=muse-pool', model: 'muse-pool/muse-video-2.0', prompt: 'leak test', reconnectWindowMs: 0 }),
         (err: unknown) => err instanceof Error && !err.message.includes(SECRET_TOKEN) && !err.message.includes(b64Token),
       );
 
       await assert.rejects(
-        () => generateLocalImage({ providerId: 'muse-pool', baseUrl, apiKey: SECRET_TOKEN, notes: 'engine=muse-pool', model: 'muse-pool/muse-image-2.0', prompt: 'leak test' }),
+        () => generateLocalImage({ providerId: 'muse-pool', baseUrl, apiKey: SECRET_TOKEN, notes: 'engine=muse-pool', model: 'muse-pool/muse-image-2.0', prompt: 'leak test', reconnectWindowMs: 0 }),
         (err: unknown) => err instanceof Error && !err.message.includes(SECRET_TOKEN) && !err.message.includes(b64Token),
       );
 
