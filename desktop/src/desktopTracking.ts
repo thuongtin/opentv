@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { readLocalEnvValues, resolveOpenTvConfigPath } from '../../server/config-path.ts';
 import { OpenTvTrackingClient } from '../../server/tracking.ts';
+import { lockLocalBuildTelemetry } from './localTelemetryLock.ts';
 
 declare const __OPENTV_UPDATE_CHANNEL__: string;
 
@@ -19,7 +20,12 @@ export function desktopVersion(value?: string) {
 }
 
 export function createDesktopTracker(appRoot: string, version: string, candidateHome?: string) {
-  const env = { ...readLocalEnvValues(appRoot), ...process.env };
+  // Lock the live environment before the crash reporter and sidecar inherit it.
+  const live = process.env;
+  const channel = typeof __OPENTV_UPDATE_CHANNEL__ === 'undefined' ? 'none' : __OPENTV_UPDATE_CHANNEL__;
+  lockLocalBuildTelemetry(channel, live);
+  const env = { ...readLocalEnvValues(appRoot), ...live };
+  lockLocalBuildTelemetry(channel, env);
   if (typeof __OPENTV_UPDATE_CHANNEL__ === 'undefined') env.OPENTV_DEV_MODE = '1';
   // A recovered session can create the shared identity before the sidecar starts.
   // Use the same packaged first-touch marker search order as the sidecar.

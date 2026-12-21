@@ -7,6 +7,7 @@ import { collectSymbols } from './symbols.mjs';
 import { generateLicenses } from './licenses.mjs';
 import { buildWindowsTools } from './windows-tools.mjs';
 import { signedConfigChannel, updateChannel } from './update-channel.mjs';
+import { findTelemetryDsn, telemetryBuildOptions } from './telemetry-guard.mjs';
 import { createPublicKey } from 'node:crypto';
 import roots from '../config/runtime-config-roots.json' with { type: 'json' };
 import { build } from 'esbuild';
@@ -24,7 +25,8 @@ for (const dir of ['dist', '.stage', 'symbols']) {
 
 // Never bake a private DSN (or unrelated secret pasted into the variable)
 // into a distributable. Empty and malformed values keep reporting off.
-const configuredDsn = process.env.OPENTV_SENTRY_DSN?.trim() || '';
+const reporting = telemetryBuildOptions(process.env, updateChannel(process.env));
+const configuredDsn = reporting.dsn;
 const publicDsn = endpoints(configuredDsn) ? configuredDsn : '';
 const apiEnv = process.env.OPENTV_API_ENV || 'prod';
 if (!['prod', 'test'].includes(apiEnv)) throw new Error('Expected OPENTV_API_ENV=prod or test');
@@ -46,7 +48,7 @@ const testDefines = testEndpointDefine(process.env);
 const desktopDefines = {
   ...environment.define, ...testDefines, __OPENTV_TEST_BUILD__: JSON.stringify(candidate),
   __OPENTV_UPDATE_CHANNEL__: JSON.stringify(updateChannel(process.env)),
-  __OPENTV_NATIVE_REPORTS__: JSON.stringify(process.env.OPENTV_SENTRY_NATIVE_REPORTS === '1'),
+  __OPENTV_NATIVE_REPORTS__: JSON.stringify(reporting.nativeReports),
 };
 const banner = { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" };
 // Keep function names in application stack traces. The lazy diagnostics ZIP
@@ -225,3 +227,9 @@ await writeFile('.stage/THIRD_PARTY_LICENSES', generateLicenses(process.cwd()));
 
 const ids = await collectSymbols(['dist', '.stage', '../web/dist'], 'symbols');
 await writeFile('dist/debug-ids.json', JSON.stringify(ids));
+
+// Self-built packages must not carry an upstream crash-report endpoint.
+if (updateChannel(process.env) === 'none') {
+  const leaks = await findTelemetryDsn(['dist', '.stage', '../web/dist']);
+  if (leaks.length) throw new Error('Telemetry DSN in a local build:\n' + leaks.join('\n'));
+}

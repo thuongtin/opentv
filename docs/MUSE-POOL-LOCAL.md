@@ -315,6 +315,32 @@ Leave `OPENTV_UPDATE_CHANNEL` unset. The build then defaults to `none`, and
 the app never checks the upstream update feed, so it cannot replace itself with
 an upstream build that lacks `muse-pool`. Updating means rebuilding from the fork.
 
+### No reports go upstream
+
+A `none` build sends nothing to the upstream crash, analytics or update
+services. Each path and what turns it off:
+
+| Path | Upstream target | Off because |
+| --- | --- | --- |
+| Sentry events and release health (main process) | DSN from `OPENTV_SENTRY_DSN` at build time | `telemetryBuildOptions` ignores the variable for `none`; the build fails if any bundle still contains a DSN (`desktop/scripts/telemetry-guard.mjs`) |
+| Crashpad minidump upload | Sentry `/minidump/` | Needs a DSN plus `OPENTV_SENTRY_NATIVE_REPORTS=1`, both ignored for `none`. Crashpad still writes dumps to the app's local `Crashpad` folder and uploads nothing |
+| Tracert analytics (main, sidecar, web UI, MCP) | `tracert-analytics.com` | `lockLocalBuildTelemetry` sets `OPENTV_TELEMETRY=0` and `DO_NOT_TRACK=1` at startup, which the sidecar inherits. The Settings privacy toggles show as locked |
+| Update checks and downloads | `releases.open-design.ai` | The `none` channel disables the updater |
+
+The crash reporter still tags local dumps with `sentry[environment]=candidate-prod`
+and `sentry[release]=opendesign-tv-desktop@<version>`. Those are labels inside
+local files, not uploads. Features you use on purpose, such as OpenDesign
+sign-in, cloud models, pricing and template downloads, still reach their
+services.
+
+To check a running app, list its connections for a few minutes. Nothing should
+go to `sentry`, `tracert-analytics.com` or `releases.open-design.ai`:
+
+```sh
+for p in $(pgrep -f /Applications/OpenTV.app/); do lsof -nP -a -i -p "$p"; done
+ps eww $(pgrep -f 'OpenTV.app/Contents/Resources/app-server/server') | tr ' ' '\n' | grep -E '^(OPENTV_TELEMETRY|DO_NOT_TRACK)='
+```
+
 ### Install
 
 Stage outside `/Applications`, then move the bundle in one step. Move an
