@@ -1,4 +1,5 @@
 import { BRAND } from '@shared/brand';
+import { tv } from '@/i18n/vi/runtime';
 import { useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiBroadcastLine from 'open-design-ui/icons/broadcast-line';
@@ -393,7 +394,7 @@ export function ModelManagerPanel() {
               <div className="otv-form-row">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-8)' }}>
                   <ProviderAvatar provider={p} size="sm" />
-                  <strong>{p.name}</strong>
+                  <strong>{tv(p.name)}</strong>
                   <span className="otv-badge">{p.kind}</span>
                   {p.hasApiKey && !d.apiKey && (
                     <span className="otv-badge otv-badge-success">

@@ -12,6 +12,7 @@ upstream syncs stay mergeable.
 | Dictionaries (`web/src/i18n/*.ts`) | A `vi-VN` block. Large dictionaries are built with `viTree(enDict, overrides)`, which maps every English leaf through the catalog. |
 | Inline `isZh ? '中文' : 'English'` | `web/vite-plugin-vi-inline.ts` (build time, TypeScript AST) rewrites the English side to `__tv("key")` / `__tvf(...)`, looked up in the catalog at runtime. Tables read as `isZh ? a.zh : a.en` are wrapped with `__tx(...)`. |
 | Han-only literals (no English twin) | The same plugin wraps them in `__tv("<Han text>")`; the catalog key is the Han text (`catalog-han.ts`). |
+| Interactive film templates | `web/src/i18n/vi/interactive-templates.ts` is an overlay keyed by template id (bundled in `shared/interactive-templates.json` or delivered by the remote Prism catalog), with Han-keyed maps for category tabs and tags. The hub and studio apply it only in vi-VN; an id without an entry keeps its original text. Add an entry here when the catalog publishes a new template. |
 | Per-locale copy objects | `pickCopy(locale, zh, en)` in `web/src/i18n/vi/runtime.ts`. |
 | Function leaves | Wrapped so the template (`{0}`, `{1}`) is looked up, then filled with the real arguments. |
 | Desktop and server | `desktop/src/i18n.ts` and the `*.json` message files carry a `vi-VN` entry. Default project, canvas and node names come from `forkDefaultNames`. |
@@ -46,7 +47,7 @@ plural suffix placeholder may be dropped. No em dash.
 - The language picker label for Chinese.
 - Prompts and system prompts sent to models (`server/voice-companion.ts`, `server/remake/*`, `server/agents/*`, `shared/agent-utils.ts`, `shared/canvas-quick-spawn.ts`, `shared/material-presets.ts`, `shared/interactive-templates.json`): changing them would change model behaviour.
 - Test fixtures (`tests/`), docs, READMEs, skills and examples.
-- Community case and template data loaded from remote sources (home, featured, interactive gallery).
+- Community case and template data loaded from remote sources (home, featured). Interactive gallery cards are translated through the overlay above; the story script inside a template (dialogue, scene text) stays in the source language.
 - Regexes that detect Chinese input.
 
 At runtime the UI scan (headless, `vi-VN`) finds no Han text on the app routes
