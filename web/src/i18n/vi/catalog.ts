@@ -7,6 +7,8 @@ import { viInline2 } from './catalog-inline-2.ts';
 import { viInline3 } from './catalog-inline-3.ts';
 import { viInline4 } from './catalog-inline-4.ts';
 import { viHan } from './catalog-han.ts';
+import { viCoverage } from './catalog-coverage.ts';
+import { viLocalH3 } from './catalog-local-h3.ts';
 import { viMisc } from './catalog-misc.ts';
 import { viInteractive } from './catalog-interactive.ts';
 
@@ -27,4 +29,6 @@ export const viCatalog: Record<string, string> = {
   ...viUi,
   ...viHan,
   ...viMisc,
+  ...viCoverage,
+  ...viLocalH3,
 };

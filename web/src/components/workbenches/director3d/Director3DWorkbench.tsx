@@ -87,11 +87,11 @@ import {
 } from './sceneBuilder';
 import { LazyStyle } from '@/components/common/LazyStyle';
 import director3dCss from './director3d.css?inline';
+import { tv } from '@/i18n/vi/runtime';
 
 export interface Director3DWorkbenchProps {
   nodeId: string;
 }
-
 type LeftRailTab = 'scene' | 'actors' | 'cameras' | 'props' | 'lighting' | 'snapshots';
 
 const LIGHTING_OPTIONS: Array<{
@@ -2001,7 +2001,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     <span className="otv-d3d-mono">{Math.round(stage.keyLightAngle ?? 42)}°</span>
                   </div>
                   <Slider
-                    label="Key light angle"
+                    label={tv('Key light angle')}
                     min={0}
                     max={360}
                     step={5}
@@ -2017,7 +2017,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     <span className="otv-d3d-mono">{(stage.ambientIntensity ?? 1).toFixed(2)}</span>
                   </div>
                   <Slider
-                    label="Ambient light intensity"
+                    label={tv('Ambient light intensity')}
                     min={0.2}
                     max={2.0}
                     step={0.05}
@@ -2403,7 +2403,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       </span>
                     </div>
                     <Slider
-                      label="Actor facing yaw"
+                      label={tv('Actor facing yaw')}
                       min={-180}
                       max={180}
                       step={5}
@@ -2436,7 +2436,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       </span>
                     </div>
                     <Slider
-                      label="Actor uniform scale"
+                      label={tv('Actor uniform scale')}
                       min={0.5}
                       max={1.8}
                       step={0.05}
@@ -2651,7 +2651,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   </span>
                 </div>
                 <Slider
-                  label="Camera focal length"
+                  label={tv('Camera focal length')}
                   min={14}
                   max={135}
                   step={1}

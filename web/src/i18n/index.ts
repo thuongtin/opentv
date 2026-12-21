@@ -10,7 +10,7 @@ import {
   koSeedanceBanner,
   zhSeedanceBanner,
 } from './seedance-banner.ts';
-import { viTree } from './vi/runtime.ts';
+import { isVietnamese, viTree } from './vi/runtime.ts';
 import type { Locale } from './locale.ts';
 export type { Locale } from './locale.ts';
 
@@ -101,5 +101,9 @@ const vi = viTree(en, {
 const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko, 'vi-VN': vi };
 export function getTranslations(locale: Locale): TranslationDict {
   return dictionaries[locale] as unknown as TranslationDict;
+}
+/** Locale for components that only receive an `isZh` flag: Vietnamese when the UI is Vietnamese. */
+export function localeForZhFlag(isZh: boolean): Locale {
+  return isZh ? 'zh-CN' : isVietnamese() ? 'vi-VN' : 'en-US';
 }
 export { zh, en };

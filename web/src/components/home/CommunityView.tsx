@@ -23,6 +23,7 @@ import academy3 from '../../assets/coming-soon/academy-3.webp';
 import challenge1 from '../../assets/coming-soon/challenge-1.webp';
 import challenge2 from '../../assets/coming-soon/challenge-2.webp';
 import challenge3 from '../../assets/coming-soon/challenge-3.webp';
+import { tv } from '@/i18n/vi/runtime';
 
 interface ShowcaseTemplate {
   id: string;
@@ -373,7 +374,7 @@ export function CommunityView({ mode }: { mode: 'academy' | 'featured' | 'challe
           <div className="otv-coming-soon-body">
             <span className="otv-coming-soon-pill">
               <RiSparkling2Line size={12} aria-hidden="true" />
-              Coming soon
+              {tv('Coming soon')}
             </span>
             <h2 className="otv-coming-soon-title">{copy.title}</h2>
             <p className="otv-coming-soon-desc">{copy.desc}</p>

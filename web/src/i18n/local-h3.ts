@@ -478,9 +478,10 @@ export function formatLocalH3Summary(
       const runningService = report.services.find((s) => s.running);
       const engine = report.activeEngine ?? runningService?.engine ?? report.recommendedEngine;
       const endpoint = report.activeEndpoint ?? runningService?.endpoint;
+      const where = isZh ? (endpoint ? `（${endpoint}）` : '') : endpoint ? ` at ${endpoint}` : '';
       return isZh
-        ? `检测到正在运行的本地 ${engine} 服务${endpoint ? `（${endpoint}）` : ''}，可直接接入 ${BRAND.displayName}。`
-        : `Detected running local ${engine} service${endpoint ? ` at ${endpoint}` : ''}. Ready to connect to ${BRAND.displayName}.`;
+        ? `检测到正在运行的本地 ${engine} 服务${where}，可直接接入 ${BRAND.displayName}。`
+        : `Detected running local ${engine} service${where}. Ready to connect to ${BRAND.displayName}.`;
     }
     case 'hardware_below_threshold': {
       const hwDesc =

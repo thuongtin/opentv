@@ -144,7 +144,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
   const inspectLocalAgent = useAppStore((s) => s.inspectLocalAgent);
   const cancelInspectLocalAgent = useAppStore((s) => s.cancelInspectLocalAgent);
   const openModal = useAppStore((s) => s.openModal);
-  const probeCopy = getLocalAgentProbeCopy(isZh ? 'zh-CN' : 'en-US');
+  const probeCopy = getLocalAgentProbeCopy(isZh);
 
   const canonicalAgentId = canonicalizeAgentId(agentId);
   const [open, setOpen] = useState(false);
