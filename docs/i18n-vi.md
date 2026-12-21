@@ -42,7 +42,7 @@ plural suffix placeholder may be dropped. No em dash.
 
 ## Han text intentionally left
 
-- `zh` locale dictionaries and `isZh ? '中文'` branches (the Chinese side of every pair).
+- `zh` locale dictionaries (including the `zh-CN` block of `web/src/i18n/muse-pool.ts`) and `isZh ? '中文'` branches (the Chinese side of every pair). The Muse Pool card reads `useI18n().musePool`; the `vi` dictionary overrides it with `musePoolText('vi-VN')`.
 - The language picker label for Chinese.
 - Prompts and system prompts sent to models (`server/voice-companion.ts`, `server/remake/*`, `server/agents/*`, `shared/agent-utils.ts`, `shared/canvas-quick-spawn.ts`, `shared/material-presets.ts`, `shared/interactive-templates.json`): changing them would change model behaviour.
 - Test fixtures (`tests/`), docs, READMEs, skills and examples.

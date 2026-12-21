@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { inlineKeys } from '../web/vite-plugin-vi-inline.ts';
+import { getTranslations } from '../web/src/i18n/index.ts';
+import { musePoolText } from '../web/src/i18n/muse-pool.ts';
 import { viCatalog } from '../web/src/i18n/vi/catalog.ts';
 
 const root = join(fileURLToPath(import.meta.url), '../..');
@@ -44,4 +46,22 @@ test('Vietnamese catalog values keep placeholders and contain no Han text or em 
     const allowed = new Set(placeholders(key));
     if (!han.test(key)) for (const token of placeholders(value)) assert.ok(allowed.has(token), 'Unknown placeholder ' + token + ' in ' + JSON.stringify(key));
   }
+});
+
+test('the Muse Pool settings card renders the Vietnamese copy in vi-VN', () => {
+  const vi = getTranslations('vi-VN').musePool as unknown as Record<string, unknown>;
+  const expected = musePoolText('vi-VN') as unknown as Record<string, unknown>;
+  assert.notDeepEqual(Object.keys(expected), []);
+  for (const key of Object.keys(expected)) {
+    const value = expected[key];
+    const actual = vi[key];
+    if (typeof value === 'function') {
+      assert.equal(String((actual as (...args: unknown[]) => unknown)(7, 9)), String((value as (...args: unknown[]) => unknown)(7, 9)), key);
+    } else {
+      assert.equal(actual, value, key);
+      assert.notEqual(actual, (musePoolText('en-US') as unknown as Record<string, unknown>)[key], key + ' must differ from English');
+      assert.equal(han.test(String(actual)), false, key + ' must not contain Han');
+    }
+  }
+  assert.match(readFileSync(join(root, 'web/src/components/settings/MusePoolCard.tsx'), 'utf8'), /useI18n\(\)\.musePool/);
 });

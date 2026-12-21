@@ -77,6 +77,7 @@ const ko = { ...en,
 // Vietnamese is derived from the English dictionary through the en -> vi catalog,
 // so upstream copy changes only need a catalog entry (see docs/i18n-vi.md).
 const vi = viTree(en, {
+  musePool: musePoolText('vi-VN'),
   invalidScultaOutput: (format: string) => `Công cụ dựng model đã tạo tệp ${format} không hợp lệ. Chưa lưu gì. Hãy kiểm tra phiên bản công cụ và thử lại.`,
   emptyScultaOutput: (format: string) => `Tệp ${format} được tạo ra bị trống. Chưa lưu gì. Hãy kiểm tra model và thử lại.`,
   stageActors: { limit: (count: number) => `Tối đa ${count} diễn viên blocking` },
