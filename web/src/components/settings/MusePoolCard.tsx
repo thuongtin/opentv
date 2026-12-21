@@ -4,8 +4,8 @@ import { Button } from 'open-design-ui/button';
 import { isMusePoolProvider, type MusePoolStatusSnapshot } from '@shared/muse-pool';
 import type { ModelDescriptor, ProviderConfig } from '@shared/types';
 import { api } from '../../api/client';
-import { musePoolText, type MusePoolCopy } from '../../i18n/muse-pool';
-import { useAppStore } from '../../store/useAppStore';
+import type { MusePoolCopy } from '../../i18n/muse-pool';
+import { useI18n } from '../../store/useI18n';
 import { ModelAvatar } from '../common/BrandIcons';
 import { LocalH3Card } from './LocalH3Card';
 
@@ -37,7 +37,7 @@ export function MusePoolCard({ providerId, models, refreshKey }: {
   /** Changes after the header Test button runs, so the counts follow it. */
   refreshKey?: unknown;
 }) {
-  const copy = musePoolText(useAppStore((s) => s.locale));
+  const copy = useI18n().musePool;
   const [load, setLoad] = useState<Load>({ state: 'loading' });
 
   const refresh = useCallback(async (signal?: { cancelled: boolean }) => {

@@ -2,6 +2,7 @@ import { jaStageActors, koStageActors } from './stage3d.ts';
 import { en as enBase } from './en.ts';
 import { zh as zhBase } from './zh.ts';
 import { enCanvasDraft, zhCanvasDraft } from './canvas-draft.ts';
+import { musePoolText } from './muse-pool.ts';
 import { openskydiveJa, voiceCompanionKo, voiceCompanionJa, openskydiveKo } from './openskydive.ts';
 import {
   enSeedanceBanner,
@@ -12,8 +13,8 @@ import {
 import type { Locale } from './locale.ts';
 export type { Locale } from './locale.ts';
 
-const en = { ...enBase, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
-const zh = { ...zhBase, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner };
+const en = { ...enBase, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner, musePool: musePoolText('en-US') };
+const zh = { ...zhBase, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner, musePool: musePoolText('zh-CN') };
 export type TranslationDict = typeof zh;
 
 const jaNavigation = {
@@ -43,6 +44,7 @@ const ja = { ...en,
   voiceCompanion: voiceCompanionJa,
   stageActors: jaStageActors,
   seedanceBanner: jaSeedanceBanner,
+  musePool: musePoolText('ja-JP'),
   review: { captions: '字幕', version: 'バージョン', download: 'ダウンロード' },
   agentStatus: {
     step: '毎回確認', auto: '自動承認', change: '承認方法を変更',
@@ -61,6 +63,7 @@ const ko = { ...en,
   voiceCompanion: voiceCompanionKo,
   stageActors: koStageActors,
   seedanceBanner: koSeedanceBanner,
+  musePool: musePoolText('ko-KR'),
   review: { captions: '자막', version: '버전', download: '다운로드' },
   agentStatus: {
     step: '단계별 확인', auto: '자동 승인', change: '승인 방식 변경',

@@ -14,6 +14,7 @@ import { readMusePoolStatus } from '../server/providers/muse-pool.ts';
 import { musePoolStatusFor } from '../server/providers/status-routes.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import { isMusePoolProvider, summarizeMusePoolStatus } from '../shared/muse-pool.ts';
+import { getTranslations } from '../web/src/i18n/index.ts';
 import { musePoolText } from '../web/src/i18n/muse-pool.ts';
 import type { ProviderConfig } from '../shared/types.ts';
 
@@ -148,6 +149,11 @@ describe('Muse Pool settings card', () => {
     }
     assert.equal(musePoolText('fr-FR').title, musePoolText('en-US').title);
     assert.notEqual(musePoolText('vi-VN').openHint, musePoolText('en-US').openHint);
+    // The card reads its copy through useI18n(), so every shared dictionary carries it
+    for (const locale of ['en-US', 'zh-CN', 'ja-JP', 'ko-KR'] as const) {
+      assert.equal(getTranslations(locale).musePool.title, musePoolText(locale).title, locale);
+      assert.equal(getTranslations(locale).musePool.connected, musePoolText(locale).connected, locale);
+    }
   });
 
   it('shows the Muse Pool card instead of the local H3 panel in headless Chrome', async (t) => {
