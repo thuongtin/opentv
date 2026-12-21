@@ -15,6 +15,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
 import { useNavigate } from 'react-router';
+import { tv } from '@/i18n/vi/runtime';
 import { api } from '../../api/client';
 import { PortalContainer } from '../../productRoot';
 import { buildWorkspacePath } from '../../router/paths';
@@ -103,7 +104,7 @@ export function AssetsView() {
       if (kind === 'audio') return '音频';
       if (kind === 'script') return '脚本';
     }
-    return category && category !== 'final' ? category : kind;
+    return tv(category && category !== 'final' ? category : kind);
   };
 
   return (

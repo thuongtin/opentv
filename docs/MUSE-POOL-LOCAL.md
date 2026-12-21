@@ -154,10 +154,11 @@ through in the OpenTV job error.
 
 ### When Muse Accounts quits or restarts during a generation
 
-Muse Accounts keeps video jobs in memory. When the app quits or the gateway is
-switched off, it cancels every running job, and after a restart
-`GET /v1/videos/{id}` answers 404 for the old id. The job may already have
-reached Muse and used quota, but the gateway cannot fetch its result any more.
+Muse Accounts now stores video jobs durably (muse-desktop PRs #97 and #98)
+instead of keeping them only in memory, so job records survive an app restart.
+A restart can still interrupt a generation in flight, and a job the gateway no
+longer has still answers 404 on `GET /v1/videos/{id}`. The job may already have
+reached Muse and used quota, so OpenTV must not blindly send it again.
 
 The muse-pool provider handles this without spending quota twice:
 

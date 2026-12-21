@@ -5,6 +5,7 @@ import { formatUserError } from '../../utils/errorDisplay';
 import { external, getHost } from '../../host';
 import { DEFAULT_MCP_URL, DEFAULT_OPENTV_PORT } from '@shared/ports';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { tv } from '@/i18n/vi/runtime';
 import RiLinkUnlink from 'open-design-ui/icons/link-unlink';
 import RiArrowDownSLine from 'open-design-ui/icons/arrow-down-s-line';
 import RiCheckLine from 'open-design-ui/icons/check-line';
@@ -32,7 +33,6 @@ import { trackUiClick } from '../../tracking/tracert';
 import { McpClientAvatar } from '../common/BrandIcons';
 import { LazyStyle } from '../common/LazyStyle';
 import mcpHubCss from './mcp-hub.css?inline';
-
 type ToolFilterCategory = 'all' | McpToolCategory;
 
 interface HostInstallFeedback {
@@ -817,7 +817,7 @@ export function McpView() {
             <div
               className="otv-mcp-rail-list"
               role="tablist"
-              aria-label="MCP Hosts"
+              aria-label={tv("MCP Hosts")}
               data-testid="mcp-host-selector"
             >
               {sortedClients.map((client) => {
@@ -921,7 +921,7 @@ export function McpView() {
                     value={dshMode}
                     onValueChange={(value) => setDshMode(value as 'mcp' | 'plugin')}
                   >
-                    <TabsList aria-label="DSH Integration Mode">
+                    <TabsList aria-label={tv("DSH Integration Mode")}>
                       <TabsIndicator />
                       <TabsTrigger value="mcp">
                         {isZh ? '标准 MCP' : 'Standard MCP'}
@@ -1273,7 +1273,7 @@ export function McpView() {
                         value={setupTransport}
                         onValueChange={(value) => setSetupTransport(value as 'stdio' | 'http')}
                       >
-                        <TabsList aria-label="MCP Transport">
+                        <TabsList aria-label={tv("MCP Transport")}>
                           <TabsIndicator />
                           <TabsTrigger value="stdio">
                             {isZh ? '受管 Stdio' : 'Managed Stdio'}
@@ -1527,7 +1527,7 @@ export function McpView() {
                 onValueChange={(value) => setToolCategory(value as ToolFilterCategory)}
                 className="otv-od-tabs-wrap"
               >
-                <TabsList aria-label="MCP Tool Categories">
+                <TabsList aria-label={tv("MCP Tool Categories")}>
                   {(Object.keys(CATEGORY_LABELS) as ToolFilterCategory[]).map((cat) => (
                     <TabsTrigger key={cat} value={cat}>
                       {isZh ? CATEGORY_LABELS[cat].zh : CATEGORY_LABELS[cat].en} ({mcpConfig?.tools ? categoryCounts[cat] : '—'})

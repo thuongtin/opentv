@@ -3,6 +3,12 @@ import test from 'node:test';
 import { browserTestConfig, launchBrowser } from './helpers/browser.ts';
 import { collectVisibleCopy, untranslatedEnglish, viFixture } from './helpers/vi-ui-scan.ts';
 
+// Han text that stays on purpose: the Chinese entry of the language picker.
+const HAN_ALLOWED = /^(中文|简体中文|繁體中文)$/;
+const HAN = /\p{Script=Han}/u;
+// Count lines such as "11 scenes · 3 interactions" are built from arguments, so no catalog key lists them.
+const ENGLISH_COUNT = /\b\d+ (scenes?|interactions?|endings?)\b/;
+
 const SETTINGS = ['account', 'providers', 'local-h3', 'defaults', 'local', 'mcp', 'general', 'appearance', 'privacy', 'help', 'about'];
 
 test('main routes in vi-VN show no English copy that has a Vietnamese translation', { timeout: 240_000 }, async (t) => {
@@ -17,6 +23,7 @@ test('main routes in vi-VN show no English copy that has a Vietnamese translatio
       `/projects/${fixture.project.id}/canvas/${fixture.canvas.id}`,
     ];
     const misses: string[] = [];
+    const hanMisses: string[] = [];
     for (const route of routes) {
       const page = await browser.newPage();
       await page.setViewport({ width: 1440, height: 900 });
@@ -27,10 +34,15 @@ test('main routes in vi-VN show no English copy that has a Vietnamese translatio
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
       const copy = await collectVisibleCopy(page);
-      for (const text of new Set(copy)) if (known.has(text)) misses.push(`${route}: ${text}`);
+      for (const text of new Set(copy)) {
+        if (known.has(text)) misses.push(`${route}: ${text}`);
+        if (ENGLISH_COUNT.test(text)) misses.push(`${route}: ${text}`);
+        if (HAN.test(text) && !HAN_ALLOWED.test(text)) hanMisses.push(`${route}: ${text}`);
+      }
       await page.close();
     }
     assert.deepEqual(misses, [], `untranslated copy in vi-VN:\n${misses.join('\n')}`);
+    assert.deepEqual(hanMisses, [], `Han text left in vi-VN:\n${hanMisses.join('\n')}`);
   } finally {
     await browser.close();
     await fixture.studio.close?.();

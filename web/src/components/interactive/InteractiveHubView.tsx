@@ -1,6 +1,6 @@
 import { getInteractiveShareCopy } from '@/i18n/interactive-share';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -16,6 +16,7 @@ import RiFileCopyLine from 'open-design-ui/icons/file-copy-line';
 import RiRefreshLine from 'open-design-ui/icons/refresh-line';
 import RiShareForwardLine from 'open-design-ui/icons/share-forward-line';
 import { INTERACTIVE_TEMPLATES } from '@shared/interactive-templates';
+import { localizeInteractiveTemplatesForVi } from '../../i18n/vi/interactive-templates';
 import type { InteractiveStoryDocument, InteractiveStorySummary, InteractiveTemplateMeta } from '@shared/interactive-types';
 import { InteractiveShareModal } from './InteractiveShareModal';
 import { normalizeTrackingTemplateId } from '@shared/tracking-config';
@@ -180,7 +181,11 @@ export function InteractiveHubView() {
   const pushToast = useAppStore(state => state.pushToast);
   const navigate = useNavigate();
   const [stories, setStories] = useState<InteractiveStorySummary[]>();
-  const [templates, setTemplates] = useState<InteractiveTemplateMeta[]>(INTERACTIVE_TEMPLATES);
+  const [catalogTemplates, setTemplates] = useState<InteractiveTemplateMeta[]>(INTERACTIVE_TEMPLATES);
+  const templates = useMemo(
+    () => locale === 'vi-VN' ? localizeInteractiveTemplatesForVi(catalogTemplates) : catalogTemplates,
+    [catalogTemplates, locale],
+  );
   const [refreshingTemplates, setRefreshingTemplates] = useState(false);
   const [creatingTemplateId, setCreatingTemplateId] = useState<string | null>(null);
   const [shareTarget, setShareTarget] = useState<{ projectId: string; story: InteractiveStoryDocument } | null>(null);

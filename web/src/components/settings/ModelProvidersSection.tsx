@@ -1,4 +1,5 @@
 import { BRAND } from '@shared/brand';
+import { tv } from '@/i18n/vi/runtime';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiBroadcastLine from 'open-design-ui/icons/broadcast-line';
@@ -26,7 +27,6 @@ import { ModelAvatar, ProviderAvatar } from '../common/BrandIcons';
 import { TextTargetLabel, useTextTarget } from '../agent/TextService';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { formatUsd, formatWorkspaceScope } from '../../utils/accountBilling';
-
 const MODEL_BATCH_SIZE = 100;
 
 type ModalityFilter = 'all' | ModelModality;
@@ -513,7 +513,7 @@ export function ModelProvidersSection() {
                 }}
               >
                 <ProviderAvatar provider={p} size="sm" />
-                <span className="otv-sc-list-item-name" title={p.name}>{p.name}</span>
+                <span className="otv-sc-list-item-name" title={tv(p.name)}>{tv(p.name)}</span>
                 {p.kind === 'opendesign-account' && (
                   <span className="otv-sc-pill">{isZh ? '官方' : 'Official'}</span>
                 )}

@@ -1,4 +1,4 @@
-import { pickCopy } from './vi/runtime.ts';
+import { isVietnamese, pickCopy } from './vi/runtime.ts';
 import type { InteractiveStorySummary, InteractiveTemplateMeta } from '../../../shared/interactive-types.ts';
 import type { Locale } from './locale.ts';
 
@@ -664,5 +664,27 @@ const messages = {
 
 // ScriptImport and TemplateTopologyPreview also accept a boolean language flag.
 export function getInteractiveStudioCopy(locale: Locale | boolean) {
-  return pickCopy(locale, messages['zh-CN'], messages['en-US']);
+  const copy = pickCopy(locale, messages['zh-CN'], messages['en-US']);
+  return locale === 'vi-VN' || (locale === false && isVietnamese()) ? withViStats(copy) : copy;
+}
+
+// Count lines take an object argument, which the catalog's placeholder lookup cannot
+// template, so the Vietnamese wording is spelled out here.
+type StatsCopy = { hub: { templateStats: unknown; filmStats: unknown } };
+const viStatsCache = new WeakMap<object, StatsCopy>();
+function withViStats<T extends StatsCopy>(copy: T): T {
+  const cached = viStatsCache.get(copy);
+  if (cached) return cached as T;
+  const patched = {
+    ...copy,
+    hub: {
+      ...copy.hub,
+      templateStats: (template: InteractiveTemplateMeta) =>
+        `${template.nodeCount} cảnh · ${template.interactionCount ?? '—'} tương tác · ${template.endingCount} kết thúc`,
+      filmStats: (item: Pick<InteractiveStorySummary, 'aspectRatio' | 'nodeCount' | 'endingCount'>) =>
+        `${item.aspectRatio} · ${item.nodeCount} cảnh · ${item.endingCount} kết thúc`,
+    },
+  };
+  viStatsCache.set(copy, patched);
+  return patched as T;
 }

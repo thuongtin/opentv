@@ -1,5 +1,13 @@
 /** Vietnamese for small leftover dictionaries (settings navigation and similar). */
 export const viMisc: Record<string, string> = {
+  'MCP Hosts': 'Máy chủ MCP',
+  'DSH Integration Mode': 'Chế độ tích hợp DSH',
+  'MCP Transport': 'Giao thức truyền MCP',
+  'MCP Tool Categories': 'Nhóm công cụ MCP',
+  'video': 'video',
+  'audio': 'âm thanh',
+  'script': 'kịch bản',
+  'model3d': 'mô hình 3D',
   'Search settings...': 'Tìm cài đặt...',
   'Clear search': 'Xóa tìm kiếm',
   'No matching settings': 'Không tìm thấy cài đặt phù hợp',

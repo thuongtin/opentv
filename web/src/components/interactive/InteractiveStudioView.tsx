@@ -31,6 +31,7 @@ import RiUploadLine from 'open-design-ui/icons/upload-line';
 import RiVideoAddLine from 'open-design-ui/icons/video-add-line';
 import { getStoryNodeProductionStage } from '@shared/interactive-engine';
 import { INTERACTIVE_TEMPLATES } from '@shared/interactive-templates';
+import { localizeInteractiveTemplatesForVi } from '../../i18n/vi/interactive-templates';
 import { validateInteractiveStory } from '@shared/interactive-validator';
 import type { InteractiveShareStatusResponse } from '@shared/interactive-share';
 import type {
@@ -74,7 +75,8 @@ export function InteractiveStudioView(props: InteractiveStudioViewProps) {
 function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewProps) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { studio, locale, isZh: zh } = getInteractiveStudioCopy(useAppStore(state => state.locale));
+  const appLocale = useAppStore(state => state.locale);
+  const { studio, locale, isZh: zh } = getInteractiveStudioCopy(appLocale);
   const shareCopy = getInteractiveShareCopy(locale);
   const activeCanvasId = useAppStore(state => state.activeCanvasId);
   const standalone = useAppStore(state => state.standalone);
@@ -89,7 +91,11 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
   const portalContainer = use(PortalContainer);
   const canvas = canvasId || activeCanvasId || undefined;
   const [stories, setStories] = useState<InteractiveStorySummary[]>([]);
-  const [templates, setTemplates] = useState<InteractiveTemplateMeta[]>(INTERACTIVE_TEMPLATES);
+  const [catalogTemplates, setTemplates] = useState<InteractiveTemplateMeta[]>(INTERACTIVE_TEMPLATES);
+  const templates = useMemo(
+    () => appLocale === 'vi-VN' ? localizeInteractiveTemplatesForVi(catalogTemplates) : catalogTemplates,
+    [catalogTemplates, appLocale],
+  );
   const [story, setStory] = useState<Story | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
