@@ -4,7 +4,9 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { loopbackFetch } from '../server/loopback-fetch.ts';
 import { generateLocalImage, generateLocalVideo } from '../server/providers/local-video.ts';
+import { createRequestSignal } from '../server/providers/muse-pool-media.ts';
 import {
   classifyMusePoolTransportError,
   MUSE_POOL_RECONNECT_PROGRESS,
@@ -66,6 +68,8 @@ class FakeGateway {
   /** Jobs actually started: the only thing that would use quota. */
   accepted: string[] = [];
   imagePosts = 0;
+  /** Job ids named by DELETE /v1/videos/:id. */
+  deletes: string[] = [];
   pollsToComplete = 3;
   onPost: PostHook | null = null;
   onPoll: PollHook | null = null;
@@ -103,6 +107,14 @@ class FakeGateway {
       return;
     }
     const poll = /^\/v1\/videos\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'DELETE' && poll) {
+      this.deletes.push(poll[1]);
+      const job = this.jobs.get(poll[1]);
+      if (job) job.status = 'cancelled';
+      res.writeHead(job ? 200 : 404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(job ? { id: job.id, status: job.status } : { error: { code: 'NOT_FOUND' } }));
+      return;
+    }
     if (req.method === 'GET' && poll) {
       const job = this.jobs.get(poll[1]);
       if (!job) {
@@ -360,6 +372,28 @@ describe('Muse Pool reconnect: poll', () => {
     assert.equal(gw.accepted.length, 1);
   });
 
+  it('cancels the replacement job when the user stops during its submission', async () => {
+    const gw = await newGateway();
+    gw.onPoll = (job) => {
+      if (gw.accepted.length === 1 && job.polls === 1) {
+        job.status = 'failed';
+        job.error = { code: 'INTERRUPTED_BEFORE_SUBMIT', message: 'Process restarted before submission' };
+      }
+    };
+    const controller = new AbortController();
+    // Accept the replacement, then hold its response until the user cancels.
+    gw.onPost = (body) => {
+      if (gw.posts.length < 2) return false;
+      gw.createJob(String(body.job_id));
+      controller.abort();
+      return true;
+    };
+    await assert.rejects(video(gw, { signal: controller.signal }), /cancelled/);
+    assert.equal(gw.accepted.length, 2);
+    assert.deepEqual(gw.deletes, [gw.accepted[1]]);
+    assert.equal(gw.jobs.get(gw.accepted[1])?.status, 'cancelled');
+  });
+
   it('cancels promptly while waiting for the gateway and leaves no abort listeners', async () => {
     const gw = await newGateway();
     gw.pollsToComplete = 50;
@@ -427,6 +461,31 @@ describe('Muse Pool reconnect: properties', () => {
     }
     assert.equal(musePoolReconnectDelayMs(0, () => 0, 1_000, 15_000), 500);
     assert.equal(musePoolReconnectDelayMs(10, () => 0.999_999, 1_000, 15_000), 15_000);
+  });
+
+  it('treats a stalled request timed out by the transport as dropped, not as a cancel', async () => {
+    const stalled = http.createServer(() => undefined);
+    await new Promise<void>((resolve) => stalled.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(stalled.address() as AddressInfo).port}/v1/videos/x`;
+    try {
+      const timed = createRequestSignal(undefined, 30);
+      const timeoutErr = await loopbackFetch(url, { method: 'GET', signal: timed.signal }).then(() => null, (err: unknown) => err);
+      timed.cleanup();
+      assert.ok(timeoutErr instanceof Error && (timeoutErr as { code?: string }).code === 'ABORT_ERR', 'transport wraps the timeout');
+      assert.equal(classifyMusePoolTransportError(timeoutErr), 'dropped');
+
+      const user = new AbortController();
+      const cancelled = createRequestSignal(user.signal, 60_000);
+      const pending = loopbackFetch(url, { method: 'GET', signal: cancelled.signal }).then(() => null, (err: unknown) => err);
+      user.abort();
+      const cancelErr = await pending;
+      cancelled.cleanup();
+      assert.ok(cancelErr instanceof Error);
+      assert.equal(classifyMusePoolTransportError(cancelErr), null);
+    } finally {
+      stalled.closeAllConnections();
+      await new Promise<void>((resolve) => stalled.close(() => resolve()));
+    }
   });
 
   it('classifies transport errors by whether the gateway could have seen the request', () => {

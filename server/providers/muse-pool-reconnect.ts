@@ -41,21 +41,30 @@ const REFUSED_CODES = new Set(['ECONNREFUSED']);
 // Node reports "socket hang up" with code ECONNRESET.
 const DROPPED_CODES = new Set(['ECONNRESET', 'EPIPE', 'ECONNABORTED', 'ETIMEDOUT', 'UND_ERR_SOCKET']);
 
-function errorCodeOf(err: unknown): string | undefined {
+/** Codes and error names along the cause chain, outermost first. */
+function causeChain(err: unknown): { codes: string[]; names: string[] } {
+  const codes: string[] = [];
+  const names: string[] = [];
   for (let cur: unknown = err, depth = 0; cur && typeof cur === 'object' && depth < 4; depth++) {
-    const code = (cur as { code?: unknown }).code;
-    if (typeof code === 'string' && code) return code;
-    cur = (cur as { cause?: unknown }).cause;
+    const { code, name, cause } = cur as { code?: unknown; name?: unknown; cause?: unknown };
+    if (typeof code === 'string' && code) codes.push(code);
+    if (typeof name === 'string' && name) names.push(name);
+    cur = cause;
   }
-  return undefined;
+  return { codes, names };
 }
 
-/** Classify a network error from the gateway; `null` means it is not a transport failure. */
+/**
+ * Classify a network error from the gateway; `null` means it is not a transport failure.
+ * node:http wraps a signal abort as `AbortError` (code `ABORT_ERR`) with the signal's
+ * reason as its cause, so a request timeout arrives as a `TimeoutError` cause. A plain
+ * user cancellation has no such cause and stays unclassified.
+ */
 export function classifyMusePoolTransportError(err: unknown): MusePoolTransportFailure | null {
-  const code = errorCodeOf(err);
-  if (code && REFUSED_CODES.has(code)) return 'refused';
-  if (code && DROPPED_CODES.has(code)) return 'dropped';
-  if (err instanceof Error && err.name === 'TimeoutError') return 'dropped';
+  const { codes, names } = causeChain(err);
+  if (codes.some((code) => REFUSED_CODES.has(code))) return 'refused';
+  if (codes.some((code) => DROPPED_CODES.has(code))) return 'dropped';
+  if (names.includes('TimeoutError')) return 'dropped';
   return null;
 }
 

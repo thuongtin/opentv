@@ -427,7 +427,10 @@ export async function generateViaMusePoolVideo(
   };
 
   try {
+    // The gateway names the job after the client job_id, so a cancellation that
+    // arrives while a POST is in flight still targets the job it may create.
     let clientJobId = createMusePoolClientJobId();
+    jobId = clientJobId;
     let job = await submitJob(clientJobId);
     for (let resubmits = 0; ; resubmits++) {
       jobId = typeof job.id === 'string' && job.id.trim() ? job.id.trim() : undefined;
@@ -441,6 +444,8 @@ export async function generateViaMusePoolVideo(
       if (resubmits >= MUSE_POOL_MAX_AUTO_RESUBMITS) throw new Error(musePoolResubmitLimitMessage(jobId));
       await opts.onProgress?.('Muse Accounts restarted before the video job reached the service. Sending it again...');
       clientJobId = `${clientJobId}_r${resubmits + 1}`;
+      jobId = clientJobId;
+      cancelDispatched = false;
       job = await submitJob(clientJobId);
     }
   } catch (err) {
