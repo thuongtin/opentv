@@ -42,5 +42,10 @@ export const systemLanguageLabel: Record<Locale, string> = {
  */
 export function reloadForViSwitch(previous: string, next: string) {
   if ((previous === 'vi-VN') === (next === 'vi-VN') || typeof window === 'undefined') return;
-  window.setTimeout(() => window.location.reload(), 0);
+  window.setTimeout(() => {
+    // A `?lang=` override outranks the saved preference, so drop it before reloading.
+    const url = new URL(window.location.href);
+    url.searchParams.delete('lang');
+    window.location.replace(url);
+  }, 0);
 }
