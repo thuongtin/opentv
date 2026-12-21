@@ -12,6 +12,8 @@ export const INTERACTIVE_PRISM_ALLOWED_PAGE_IDS: readonly string[] = [
   OPENTV_PRISM_PAGE_ID,
 ];
 
+export { BUILTIN_TEMPLATE_I18N } from './builtin-template-i18n.ts';
+
 export function localizeWorkflowTemplate(template: WorkflowTemplate, locale?: string): WorkflowTemplate {
   if (!locale || !template.i18n) return template;
   const trimmed = locale.trim();

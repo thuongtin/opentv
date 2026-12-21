@@ -153,3 +153,20 @@ test('agent panel tool rows read as Vietnamese at vi-VN and never show raw tool 
   assert.equal(withAgentLanguageInstruction('base', 'zh-CN'), 'base');
   assert.equal(agentLanguageInstruction(undefined), '');
 });
+
+test('built-in starter templates carry en-US and vi-VN card text', async () => {
+  const { BUILTIN_WORKFLOW_TEMPLATES } = await import('../server/projects/templates.ts');
+  const { BUILTIN_TEMPLATE_I18N } = await import('../server/projects/builtin-template-i18n.ts');
+  const { localizeWorkflowTemplate } = await import('../server/projects/templates-interactive.ts');
+  for (const template of BUILTIN_WORKFLOW_TEMPLATES) {
+    const entry = BUILTIN_TEMPLATE_I18N[template.id];
+    assert.ok(entry, template.id);
+    for (const locale of ['en-US', 'vi-VN']) {
+      const text = entry[locale]!;
+      assert.ok(text.name && text.description && text.tags?.length, `${template.id} ${locale}`);
+      assert.deepEqual(leaves(text).filter(value => HAN.test(value)), []);
+      const localized = localizeWorkflowTemplate({ ...template, i18n: entry }, locale);
+      assert.equal(localized.name, text.name);
+    }
+  }
+});

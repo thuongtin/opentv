@@ -22,7 +22,7 @@ import { storedNodes } from './asset-paths.ts';
 import { importCanvasFromZip, importProjectZip } from './archive.ts';
 import { PrismTemplateCatalog, type PrismTemplateCatalogOptions, type PrismTemplateCatalogStatus } from './prism-templates.ts';
 import { ProjectStore, writeJsonAtomic } from './store.ts';
-import { createInteractivePrismCatalog, listInteractiveWorkflowTemplates, listInteractiveWorkflowTemplatesWithStatus, localizeWorkflowTemplate } from './templates-interactive.ts';
+import { BUILTIN_TEMPLATE_I18N, createInteractivePrismCatalog, listInteractiveWorkflowTemplates, listInteractiveWorkflowTemplatesWithStatus, localizeWorkflowTemplate } from './templates-interactive.ts';
 
 export const BUILTIN_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
@@ -547,7 +547,7 @@ export class TemplateStore {
 
   private static builtinTemplates(): WorkflowTemplate[] {
     return BUILTIN_WORKFLOW_TEMPLATES.map((t) => ({
-      ...t,
+      ...t, i18n: BUILTIN_TEMPLATE_I18N[t.id],
       source: 'builtin' as const,
       nodeCount: t.nodeCount ?? t.nodes.length,
       canvasCount: t.canvasCount ?? 1,
