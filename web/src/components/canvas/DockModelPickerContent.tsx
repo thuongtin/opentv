@@ -16,6 +16,7 @@ import { AttributedOutboundLink } from '@/components/common/AttributedOutboundLi
 import { modelKey } from '@/platform/models';
 import { hasConfiguredByokProvider, isPaidMultimodalPlan } from '@/utils/monetization';
 import type { VideoModelSelectionPlan } from './nodeModeSelection';
+import { displayPriceLabel } from '../../utils/priceLabel';
 
 export interface IncompatibleModelEntry {
   model: ModelDescriptor;
@@ -84,7 +85,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
     const summary = isZh ? meta.summaryZh : meta.summaryEn;
     const primaryTag = meta.tags[0];
     const priceText =
-      m.priceLabel ??
+      displayPriceLabel(m.priceLabel) ??
       (meta.powerCredits !== undefined ? `⚡ ${meta.powerCredits}` : undefined);
 
     const button = (

@@ -1,4 +1,4 @@
-import interactiveCopy from "./interactive-copy.json" with { type: "json" };
+import { engineCopyView } from "./interactive-copy-locale.ts";
 import { INTERACTIVE_SCHEMA_VERSION } from './interactive-types.ts';
 import type {
   InteractiveSaveSnapshot, InteractiveStoryDocument, InteractiveTemplateTopology, MediaSwapReport, PlayAction,
@@ -8,7 +8,7 @@ import type {
   StoryEdgeKind, StoryEffect, StoryMediaSnapshot, StoryNode, StoryProductionStage, StoryVariableDef, StoryVariableMap,
 } from './interactive-types.ts';
 
-const engineCopy = interactiveCopy.engine;
+const engineCopy = engineCopyView;
 
 export function evaluateCondition(group: StoryConditionGroup | undefined, vars: StoryVariableMap): boolean {
   if (!group) return true;

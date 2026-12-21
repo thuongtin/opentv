@@ -20,6 +20,7 @@ import { Button } from 'open-design-ui/button';
 import { AttributedOutboundLink } from '../common/AttributedOutboundLink';
 import { createTrackingEntryId, trackUiClick } from '../../tracking/tracert';
 import { useElementViewed } from '../../tracking/useElementViewed';
+import { displayPriceLabel } from '../../utils/priceLabel';
 
 function formatVideoModeLabel(modes: string[] | undefined, isZh: boolean): string {
   if (!modes || modes.length === 0) return isZh ? '视频生成' : 'Video';
@@ -340,7 +341,7 @@ export function PricingModal({ triggerHookId }: { triggerHookId?: OpenTvHookId }
                     <span className="otv-editorial-model-tag">
                       {formatVideoModeLabel(m.supportedModes, isZh)}
                     </span>
-                    <span className="otv-editorial-price">{m.priceLabel}</span>
+                    <span className="otv-editorial-price">{displayPriceLabel(m.priceLabel)}</span>
                     <span className="otv-editorial-saving">
                       {savingPct !== null ? (isZh ? `省 ${savingPct}%` : `-${savingPct}%`) : '—'}
                     </span>

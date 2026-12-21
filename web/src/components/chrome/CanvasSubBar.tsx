@@ -42,6 +42,7 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { RenameCanvasDialog } from './RenameCanvasDialog';
 import { LazyStyle } from '../common/LazyStyle';
 import canvasSubbarCss from './canvas-subbar.css?inline';
+import { localizeJobMessage } from '../../utils/jobMessage';
 interface PendingCanvasDelete {
   projectId: string;
   canvasId: string;
@@ -61,7 +62,6 @@ const SUBBAR_BP = {
   COLLAPSE_UTILITIES: 580,
   ULTRA_NARROW: 460,
 } as const;
-
 const jobBadge: Partial<Record<WorkflowJob['status'], string>> = {
   running: 'otv-badge-cyan', completed: 'otv-badge-success', error: 'otv-badge-danger',
 };
@@ -264,7 +264,7 @@ export function CanvasSubBar({ hostChrome = false, inert = false }: { hostChrome
       if (friendly) return friendly;
       if (isOpenDesignVideoDownloadError(raw)) return formatUserError(raw, locale);
     }
-    return raw;
+    return j.status === 'error' ? raw : localizeJobMessage(raw, locale);
   };
   const activeWorkflowJobs = jobs.filter(
     (j) => j.kind === 'workflow' && (j.status === 'running' || j.status === 'queued'),

@@ -117,5 +117,215 @@
       "message": "分支「{label}」的条件（{conditions}）在当前设定下无法满足",
       "fixHint": "检查数值初始值、增减幅度或条件顺序"
     }
+  },
+  "engineLocales": {
+    "en-US": {
+      "actor": "Lead",
+      "dropTarget": "Drop here to decide",
+      "timeout": "Timed out",
+      "success": "Success",
+      "failure": "Failed",
+      "start": "Playback started",
+      "rewind": "Restored variables and path from node entry",
+      "choice": "Player choice",
+      "countdownEnd": "Countdown ended",
+      "qteSuccess": "Challenge passed",
+      "qteFail": "Challenge failed",
+      "hotspot": "Tapped the picture",
+      "adjustVariable": "Adjusted value",
+      "fallback": "Default branch",
+      "condition": "Condition met",
+      "fallbackUnlinked": "Default branch (not linked)",
+      "conditionUnlinked": "Condition met (not linked)",
+      "sequential": "Played in sequence",
+      "lockedTitle": "Locked story",
+      "invalidSave": "Save format is invalid or unsupported",
+      "storyMismatch": "This save belongs to another work",
+      "versionMismatch": "The story version has changed. Load this save in the original version.",
+      "missingNode": "The story node in this save no longer exists",
+      "continueForward": "Keep going",
+      "stay": "Stay put",
+      "alternateEnding": "Alternate ending",
+      "nodeNotFound": "Story node not found",
+      "scene": "Scene"
+    },
+    "vi-VN": {
+      "actor": "Nhân vật chính",
+      "dropTarget": "Kéo thả vào đây để chọn",
+      "timeout": "Hết giờ",
+      "success": "Thành công",
+      "failure": "Thất bại",
+      "start": "Bắt đầu phát",
+      "rewind": "Khôi phục biến số và lộ trình lúc vào nút",
+      "choice": "Người chơi chọn",
+      "countdownEnd": "Hết đếm ngược",
+      "qteSuccess": "Thử thách thành công",
+      "qteFail": "Thử thách thất bại",
+      "hotspot": "Chạm vào màn hình",
+      "adjustVariable": "Điều chỉnh chỉ số",
+      "fallback": "Nhánh mặc định",
+      "condition": "Thỏa điều kiện",
+      "fallbackUnlinked": "Nhánh mặc định (chưa nối)",
+      "conditionUnlinked": "Thỏa điều kiện (chưa nối)",
+      "sequential": "Phát tuần tự",
+      "lockedTitle": "Cốt truyện chưa mở khóa",
+      "invalidSave": "Bản lưu sai định dạng hoặc không được hỗ trợ",
+      "storyMismatch": "Bản lưu thuộc về tác phẩm khác",
+      "versionMismatch": "Phiên bản cốt truyện đã thay đổi, hãy đọc bản lưu này ở phiên bản gốc",
+      "missingNode": "Nút cốt truyện trong bản lưu không còn tồn tại",
+      "continueForward": "Tiếp tục tiến lên",
+      "stay": "Ở lại tại chỗ",
+      "alternateEnding": "Một cái kết khác",
+      "nodeNotFound": "Không tìm thấy nút cốt truyện",
+      "scene": "Cảnh"
+    }
+  },
+  "storyLocales": {
+    "en-US": {
+      "untitled": "Untitled interactive film",
+      "opening": "Opening",
+      "unknownTemplate": "Unknown interactive film template"
+    },
+    "vi-VN": {
+      "untitled": "Phim tương tác chưa đặt tên",
+      "opening": "Mở đầu",
+      "unknownTemplate": "Mẫu phim tương tác không xác định"
+    }
+  },
+  "validationLocales": {
+    "en-US": {
+      "seconds": "s",
+      "interaction": "interaction",
+      "conditionBranch": "condition branch",
+      "and": " and ",
+      "or": " or ",
+      "missingEntry": {
+        "message": "No opening clip is set",
+        "fixHint": "Pick any clip as the opening"
+      },
+      "missingMedia": {
+        "message": "\"{title}\" has no picture yet",
+        "fixHint": "Generate or replace the storyboard image, picture or video"
+      },
+      "placeholder": {
+        "message": "\"{title}\" has no generated picture yet",
+        "fixHint": "Generate the picture or replace it with an existing asset"
+      },
+      "eventTime": {
+        "message": "\"{label}\" is timed beyond the clip length ({durationText})",
+        "fixHint": "Click to align automatically, or adjust the interaction time"
+      },
+      "choiceTime": {
+        "message": "The choices appear after the clip ends ({durationText})",
+        "fixHint": "Click to align automatically, or adjust the choice time"
+      },
+      "actorPosition": {
+        "message": "\"{title}\": the actor start point is outside the frame",
+        "fixHint": "Set the start coordinates between 0 and 100%"
+      },
+      "dropPosition": {
+        "message": "\"{title}\": the drop target is outside the frame",
+        "fixHint": "Set the target coordinates between 0 and 100%"
+      },
+      "missingChoice": {
+        "message": "\"{title}\": an interaction zone points to a missing choice \"{choiceId}\"",
+        "fixHint": "Rebind the choices of this node"
+      },
+      "invalidZone": {
+        "message": "\"{title}\": the interaction zone of choice \"{choiceId}\" is invalid",
+        "fixHint": "Set coordinates between 0 and 100%, with a radius above 0 and at most 45%"
+      },
+      "overlappingZone": {
+        "message": "\"{title}\": the actor start point is inside the zone of choice \"{choiceId}\"",
+        "fixHint": "Move the start point outside the zone to avoid triggering the choice automatically"
+      },
+      "unreachable": {
+        "message": "\"{title}\" cannot be reached from the opening",
+        "fixHint": "Check the upstream links and trigger conditions"
+      },
+      "deadEnd": {
+        "message": "\"{title}\" has no next step",
+        "fixHint": "Link to the next clip, add a default branch, or mark it as an ending"
+      },
+      "dangling": {
+        "message": "\"{label}\" points to a clip that does not exist",
+        "fixHint": "Link it to an existing clip again"
+      },
+      "cycle": {
+        "message": "Starting from \"{title}\" leads back to itself",
+        "fixHint": "Break the loop link; a failed challenge can set a retry limit"
+      },
+      "condition": {
+        "message": "The condition ({conditions}) of branch \"{label}\" can never be met with the current setup",
+        "fixHint": "Check the initial values, step sizes or condition order"
+      }
+    },
+    "vi-VN": {
+      "seconds": "giây",
+      "interaction": "tương tác",
+      "conditionBranch": "nhánh điều kiện",
+      "and": " và ",
+      "or": " hoặc ",
+      "missingEntry": {
+        "message": "Chưa đặt đoạn mở đầu",
+        "fixHint": "Chọn một đoạn bất kỳ làm đoạn mở đầu"
+      },
+      "missingMedia": {
+        "message": "\"{title}\" chưa có hình ảnh",
+        "fixHint": "Tạo hoặc thay ảnh phân cảnh, ảnh hay video"
+      },
+      "placeholder": {
+        "message": "\"{title}\" chưa tạo hình ảnh",
+        "fixHint": "Tạo hình ảnh hoặc thay bằng tài nguyên có sẵn"
+      },
+      "eventTime": {
+        "message": "\"{label}\" có thời điểm vượt quá độ dài đoạn ({durationText})",
+        "fixHint": "Bấm để tự căn chỉnh hoặc chỉnh thời điểm tương tác"
+      },
+      "choiceTime": {
+        "message": "Lựa chọn xuất hiện sau khi đoạn đã kết thúc ({durationText})",
+        "fixHint": "Bấm để tự căn chỉnh hoặc chỉnh thời điểm lựa chọn"
+      },
+      "actorPosition": {
+        "message": "\"{title}\": điểm xuất phát của nhân vật nằm ngoài khung hình",
+        "fixHint": "Chỉnh tọa độ điểm xuất phát trong khoảng 0 đến 100%"
+      },
+      "dropPosition": {
+        "message": "\"{title}\": mục tiêu kéo thả nằm ngoài khung hình",
+        "fixHint": "Chỉnh tọa độ mục tiêu trong khoảng 0 đến 100%"
+      },
+      "missingChoice": {
+        "message": "\"{title}\": vùng tương tác trỏ tới lựa chọn không tồn tại \"{choiceId}\"",
+        "fixHint": "Gán lại lựa chọn cho nút hiện tại"
+      },
+      "invalidZone": {
+        "message": "\"{title}\": vùng tương tác của lựa chọn \"{choiceId}\" không hợp lệ",
+        "fixHint": "Chỉnh tọa độ trong khoảng 0 đến 100%, bán kính lớn hơn 0 và không quá 45%"
+      },
+      "overlappingZone": {
+        "message": "\"{title}\": điểm xuất phát của nhân vật nằm trong vùng tương tác của lựa chọn \"{choiceId}\"",
+        "fixHint": "Dời điểm xuất phát ra ngoài vùng tương tác để tránh tự động kích hoạt lựa chọn"
+      },
+      "unreachable": {
+        "message": "Không thể đến \"{title}\" từ đoạn mở đầu",
+        "fixHint": "Kiểm tra đường nối phía trước và điều kiện kích hoạt"
+      },
+      "deadEnd": {
+        "message": "\"{title}\" không có hướng đi tiếp",
+        "fixHint": "Nối tới đoạn kế tiếp, thêm nhánh mặc định hoặc đặt làm kết thúc"
+      },
+      "dangling": {
+        "message": "\"{label}\" trỏ tới đoạn không tồn tại",
+        "fixHint": "Nối lại tới một đoạn có sẵn"
+      },
+      "cycle": {
+        "message": "Đi từ \"{title}\" sẽ quay lại chính nó",
+        "fixHint": "Cắt đường nối vòng; khi thử thách thất bại có thể đặt số lần thử lại"
+      },
+      "condition": {
+        "message": "Điều kiện ({conditions}) của nhánh \"{label}\" không thể thỏa với thiết lập hiện tại",
+        "fixHint": "Kiểm tra giá trị ban đầu, biên độ tăng giảm hoặc thứ tự điều kiện"
+      }
+    }
   }
 }

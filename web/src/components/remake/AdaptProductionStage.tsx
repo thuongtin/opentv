@@ -31,11 +31,11 @@ import { ElapsedTime, sourceClock } from './ElapsedTime';
 import { currentObservation, directVideoNotice, reviewNotice, revisionFromIssue, seekFilm, supportsRevision } from './film-review';
 import { useI18n } from '../../store/useI18n';
 import { useAppStore } from '../../store/useAppStore';
+import { localizeJobMessage } from '../../utils/jobMessage';
 import { humanizeVideoDownloadErrorForAdaptation, isContentSafetyError } from '../../utils/errorDisplay';
 import { videoOrders } from '../../i18n/video-orders';
 import { ProductionSettings, useProductionModels } from './ProductionSettings';
 import { isNodeDone, nodePrimaryAssetUrl, ShotOrderChoice, shotRecoveries, switchedOrderError, switchedShotOrder, type ShotRecovery } from './ShotOrderChoice';
-
 interface AdaptProductionStageProps {
   analysisId?: string;
   workflow: AdaptWorkflowResult;
@@ -187,7 +187,7 @@ export function AdaptProductionStage({
           /^(视频已生成，正在(?:重新)?下载|会员权益服务暂时不可用，正在重试|正在核对上一段)/.test(j.message ?? '')) ??
           nodeJobs.find(j => /^云端(?:排队|生成|处理)中（已等待/.test(j.message ?? ''));
         const progressNode = detail && next.nodes.find(n => n.id === detail.nodeId);
-        setNodeProgress(progressNode ? progressNode.data.label + ' · ' + detail?.message : undefined);
+        setNodeProgress(progressNode ? progressNode.data.label + ' · ' + (localizeJobMessage(detail?.message, useAppStore.getState().locale) ?? '') : undefined);
         const reviewingFilm = activeJobs.some(j => /正在(?:审片|核对成片|回看成片)/.test(j.message ?? ''));
         const reviewingFrames = activeJobs.some(j => j.kind === 'workflow' && j.message?.startsWith('正在核对相邻首帧'));
         setReviewing(reviewingFilm ? 'film' : reviewingFrames ? 'frames' : undefined);

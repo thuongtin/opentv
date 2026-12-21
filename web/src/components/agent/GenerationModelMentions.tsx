@@ -4,6 +4,7 @@ import { isModelAvailable } from '@shared/model-capabilities';
 import type { MentionItem, ModelDescriptor } from '@shared/types';
 import { useAppStore } from '../../store/useAppStore';
 import { ModelAvatar } from '../common/BrandIcons';
+import { displayPriceLabel } from '../../utils/priceLabel';
 
 const types = ['image', 'video', 'audio'] as const;
 type MediaType = typeof types[number];
@@ -55,7 +56,7 @@ export function GenerationModelMentions({ isZh, onSelect }: {
       <div key={active} className="otv-mention-models">
         {groups[active].map((model) => {
           const label = model.displayName || model.name;
-          const price = model.priceLabel || model.costTier;
+          const price = displayPriceLabel(model.priceLabel) || model.costTier;
           return (
             <Button
               key={`${model.providerId}:${model.id}`}
