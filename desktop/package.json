@@ -15,7 +15,7 @@
   },
   "scripts": {
     "test:updates": "node --experimental-strip-types --test scripts/updates.test.mjs scripts/cursorOverlay.test.mjs scripts/recovery.test.mjs",
-    "test:tools": "node --experimental-strip-types --test scripts/tools.test.mjs scripts/build.test.mjs scripts/sign-windows.test.mjs scripts/security.test.mjs e2e/feed.test.mjs e2e/lifecycle.test.mjs e2e/window.test.mjs",
+    "test:tools": "node --experimental-strip-types --test scripts/tools.test.mjs scripts/telemetry-guard.test.mjs scripts/build.test.mjs scripts/sign-windows.test.mjs scripts/security.test.mjs e2e/feed.test.mjs e2e/lifecycle.test.mjs e2e/window.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "npm run build && electron .",
     "media": "bash scripts/media.sh",
