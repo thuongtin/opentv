@@ -53,7 +53,7 @@ const vi = viTree(en, {
   saveUpTo: (n: number) => 'Tiết kiệm tới ' + n + '%',
   save: (n: number) => 'Rẻ hơn giá chính thức ' + n + '%',
   days: (n: number) => n + ' ngày',
-  off: (n: number) => 'Giảm ' + (100 - n) + '%',
+  off: (n: number) => 'Giảm ' + n + '%',
   concurrent: (n: number) => 'Đồng thời ' + n,
   promo: (percent: number, days: number) => 'Giảm ' + percent + '% trong ' + days + ' ngày, áp dụng cho mọi tham số',
 });

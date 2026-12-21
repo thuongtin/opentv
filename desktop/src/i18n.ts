@@ -11,7 +11,7 @@ export function resolveNativeLocale(locale: UiLocale, system: () => string): Nat
     case 'zh': return 'zh-CN';
     case 'ja': return 'ja-JP';
     case 'ko': return 'ko-KR';
-    case 'en': return 'en-US';
+    case 'en': return FORK_DEFAULT_LOCALE;
     default: return FORK_DEFAULT_LOCALE;
   }
 }

@@ -35,3 +35,12 @@ export const systemLanguageLabel: Record<Locale, string> = {
   'ko-KR': '시스템 설정',
   'vi-VN': 'Theo hệ thống',
 };
+
+/**
+ * Module-level copy (constant tables) is translated once at load, so switching to or from Vietnamese
+ * reloads the page (deferred) to rebuild it. Callers only use this after the preference is persisted.
+ */
+export function reloadForViSwitch(previous: string, next: string) {
+  if ((previous === 'vi-VN') === (next === 'vi-VN') || typeof window === 'undefined') return;
+  window.setTimeout(() => window.location.reload(), 0);
+}
