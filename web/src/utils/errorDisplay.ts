@@ -111,10 +111,6 @@ function looksTechnical(raw: string): boolean {
   );
 }
 
-function hasCjk(text: string): boolean {
-  return /[\u4e00-\u9fff]/.test(text);
-}
-
 function formatByErrorCode(code: UserErrorCode, raw: string, isZh: boolean): string {
   if (code === 'insufficient_balance') {
     const credits = extractRequiredCredits(raw);
