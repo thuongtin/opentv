@@ -209,6 +209,26 @@
    "re": "^Uploading last frame to local server\\.\\.\\.$",
    "en": "Uploading the last frame to the local server...",
    "vi": "Đang tải khung cuối lên máy chủ cục bộ..."
+  },
+  {
+   "re": "^已完成$",
+   "en": "Completed",
+   "vi": "Đã hoàn tất"
+  },
+  {
+   "re": "^生成完成$",
+   "en": "Generation complete",
+   "vi": "Đã tạo xong"
+  },
+  {
+   "re": "^已取消$",
+   "en": "Cancelled",
+   "vi": "Đã hủy"
+  },
+  {
+   "re": "^已取回原视频 / Original video recovered$",
+   "en": "Original video recovered",
+   "vi": "Đã lấy lại video gốc"
   }
  ],
  "statuses": {

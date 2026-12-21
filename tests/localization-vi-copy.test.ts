@@ -85,6 +85,14 @@ test('price units are localized in the display layer only', async () => {
   assert.equal(displayPriceLabel(undefined, 'vi-VN'), undefined);
 });
 
+test('terminal job messages keep completion semantics', async () => {
+  const { localizeJobMessage } = await import('../web/src/utils/jobMessage.ts');
+  assert.equal(localizeJobMessage('\u5df2\u5b8c\u6210', 'vi-VN'), 'Đã hoàn tất');
+  assert.equal(localizeJobMessage('\u5df2\u5b8c\u6210', 'en-US'), 'Completed');
+  assert.equal(localizeJobMessage('\u5df2\u53d6\u6d88', 'vi-VN'), 'Đã hủy');
+  assert.equal(localizeJobMessage('\u751f\u6210\u5b8c\u6210', 'en-US'), 'Generation complete');
+});
+
 test('running job progress lines are localized and never leak Han or provider English', async () => {
   const { localizeJobMessage } = await import('../web/src/utils/jobMessage.ts');
   const { containsHan } = await import('../web/src/utils/serverErrorCopy.ts');
