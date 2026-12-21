@@ -10,6 +10,7 @@ import type {
   StoryCanvasSyncRequest, StoryCanvasSyncResult, StoryMediaSnapshot, StoryNodeGenerateRequest,
   StoryNodeGenerateResult, StoryVideoRenderResult, ValidationReport,
 } from '@shared/interactive-types';
+import { currentLocale } from '../i18n/vi/runtime';
 import { apiFetch, apiUrl } from './transport';
 
 export type StoryMutationResponse = { story: InteractiveStoryDocument; validation: ValidationReport };
@@ -149,7 +150,7 @@ export const interactiveApi = {
   },
   listAllStories: () => json<StoryList>('/interactive/stories'),
   listProjectStories: (projectId: string) => json<StoryList>(collection(projectId)),
-  createStory: (projectId: string, body: CreateOptions) => json<StoryMutationResponse>(collection(projectId), 'POST', body),
+  createStory: (projectId: string, body: CreateOptions) => json<StoryMutationResponse>(collection(projectId), 'POST', { locale: currentLocale(), ...body }),
   importFromCanvas: (projectId: string, body: ImportOptions = {}) =>
     json<StoryMutationResponse & { importedNodes: number }>(`${collection(projectId)}/import-canvas`, 'POST', body),
   getStory: (projectId: string, storyId: string) => json<StoryMutationResponse>(item(projectId, storyId)),
