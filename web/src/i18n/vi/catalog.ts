@@ -11,6 +11,7 @@ import { viCoverage } from './catalog-coverage.ts';
 import { viLocalH3 } from './catalog-local-h3.ts';
 import { viMisc } from './catalog-misc.ts';
 import { viInteractive } from './catalog-interactive.ts';
+import { viAgentTools } from './catalog-agent-tools.ts';
 import { viSharedCopy } from './catalog-shared-copy.ts';
 
 /**
@@ -33,4 +34,5 @@ export const viCatalog: Record<string, string> = {
   ...viCoverage,
   ...viLocalH3,
   ...viSharedCopy,
+  ...viAgentTools,
 };

@@ -116,3 +116,40 @@ test('running job progress lines are localized and never leak Han or provider En
   assert.equal(localizeJobMessage('云端生成中（已等待 1 分 5 秒）', 'vi-VN'), 'Đám mây đang tạo (đã chờ 1 phút 5 giây)');
   assert.equal(localizeJobMessage('生成图片中 (x · 0s)...', 'zh-CN'), '生成图片中 (x · 0s)...');
 });
+
+test('agent panel tool rows read as Vietnamese at vi-VN and never show raw tool ids or Han', async () => {
+  const { registerLocaleReader } = await import('../web/src/i18n/vi/runtime.ts');
+  const { classifyAgentTool, formatAgentToolSummary, localizeAgentToolLabel } = await import('../shared/agent-utils.ts');
+  const { formatStepDuration, formatWorkingElapsed } = await import('../web/src/utils/agentDuration.ts');
+  const { withAgentLanguageInstruction, agentLanguageInstruction } = await import('../server/agents/language-instruction.ts');
+  let locale = 'vi-VN';
+  registerLocaleReader(() => locale);
+  const session = [
+    { tool: 'opentv_get_job', args: { jobId: 'job-242c' }, summary: '\u4efb\u52a1 job-242c' },
+    { tool: 'opentv_list_jobs', args: {}, summary: undefined },
+    { tool: 'opentv_inspect_media', args: {}, summary: '\u8282\u70b9 node-1' },
+    { tool: 'opentv_add_node', args: { label: 'Cảnh 1' }, summary: 'Cảnh 1' },
+    { tool: 'Bash', args: { command: 'sleep 180' }, summary: 'Bash completed with no output' },
+  ];
+  for (const call of session) {
+    const classified = classifyAgentTool(call.tool, call.args);
+    const label = localizeAgentToolLabel(classified.label, false);
+    const summary = call.summary ? formatAgentToolSummary({ tool: call.tool, summary: call.summary }, false) : '';
+    for (const text of [label, summary ?? '']) {
+      assert.ok(!HAN.test(text), text);
+      assert.doesNotMatch(text, /opentv get|opentv list|completed with no output/i, text);
+    }
+  }
+  assert.equal(localizeAgentToolLabel(classifyAgentTool('opentv_get_job', {}).label, false), 'Kiểm tra job');
+  assert.equal(formatAgentToolSummary({ tool: 'opentv_get_job', summary: '\u4efb\u52a1 job-242c' }, false), 'Job job-242c');
+  assert.equal(formatAgentToolSummary({ tool: 'Bash', summary: 'Bash completed with no output' }, false), 'Hoàn tất, không có đầu ra');
+  assert.equal(formatStepDuration(185_000, 'vi-VN'), '3 phút 5 giây');
+  assert.equal(formatWorkingElapsed(4_000, 'en-US'), '4s');
+  locale = 'en-US';
+  assert.equal(localizeAgentToolLabel(classifyAgentTool('opentv_get_job', {}).label, false), 'Checked job status');
+  assert.equal(formatAgentToolSummary({ tool: 'opentv_get_job', summary: '\u4efb\u52a1 job-242c' }, false), 'Job job-242c');
+  assert.match(withAgentLanguageInstruction('base', 'vi-VN'), /^base\n\n.*tiếng Việt/);
+  assert.match(withAgentLanguageInstruction('base', 'en-US'), /English/);
+  assert.equal(withAgentLanguageInstruction('base', 'zh-CN'), 'base');
+  assert.equal(agentLanguageInstruction(undefined), '');
+});

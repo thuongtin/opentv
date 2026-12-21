@@ -1,3 +1,4 @@
+import { withAgentLanguageInstruction } from './language-instruction.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { codexBearer, registerTurn, turnEnvironment, turnHeaders } from '../local-auth.ts';
 import { buildExternalAgentEnv } from './environment.ts';
@@ -2021,7 +2022,6 @@ export class AgentRuntime {
         : mode === 'canvas-only'
           ? '当前为【仅搭建画布模式】：先调用 `update_plan` 拆解步骤，再创建并连接节点、写入提示词和人物设定，不要触发耗费积分的云端视频/图片生成执行。'
           : '当前为【全自动执行模式】：对于多步骤创作任务，请先调用 `update_plan` 拆解清晰步骤并在每阶段更新进度，然后按步骤分析剧本、创建或修改节点、建立连接，并调用 `run_node` / `run_workflow` / `stitch_video_clips` 端到端产出成片。';
-
     const choiceHint = `如果需要向用户确认制作方向（画风/比例/模型/分镜数量/配音方案），请先用 1 句简短引语说明，并在回复末尾输出**唯一一个**交互式选择卡（建议 1–3 组、每组 2–4 个选项、每组预选 1 个推荐默认项，UI 会按步骤引导用户逐项确认）：
 \`\`\`opentv-choice-card
 {
@@ -2043,7 +2043,6 @@ export class AgentRuntime {
   ]
 }
 \`\`\``;
-
     const systemPrompt = `你是 ${BRAND.displayName} Super Agent（AI 短片、漫剧与创意视频导演系统）。
 ${TURN_GUIDANCE}
 ${modeHint}
@@ -2068,13 +2067,14 @@ ${choiceHint}
 
 请在完成步骤后用镜头或节点名称简明汇报实际产出与下一步建议。`;
 
-    if (!adaptation) return systemPrompt;
+    const locale = (await this.providers.getUserSettings().catch(() => undefined))?.locale;
+    if (!adaptation) return withAgentLanguageInstruction(systemPrompt, locale);
     const sop = loadCreativeSopBundle();
-    return [
+    return withAgentLanguageInstruction([
       systemPrompt,
       'For adaptation work inspect the canvas and model capabilities first. Preserve completed takes and user choices. For review requests only give feedback.',
       sop.breakdownSop, sop.screenwritingSop, sop.directorSop,
-    ].join('\n');
+    ].join('\n'), locale);
   }
 
   private async getMutableSession(projectId: string, sessionId: string): Promise<AgentSession | null> {

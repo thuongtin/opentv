@@ -1,3 +1,4 @@
+import { formatStepDuration, formatWorkingElapsed } from '@/utils/agentDuration';
 import { BRAND } from '@shared/brand';
 import { visibleInterval } from '@/utils/visibleInterval';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -109,23 +110,8 @@ type TimelineTurn = {
   durationMs?: number;
 };
 
-function formatDurationMs(ms?: number): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 1000) return '<1s';
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
-  const sec = Math.round(ms / 1000);
-  if (sec < 60) return `${sec}s`;
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}m ${s}s`;
-}
-
-function formatWorkingDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '1s';
-  const totalSecs = Math.max(1, Math.floor(ms / 1000));
-  if (totalSecs < 60) return `${totalSecs}s`;
-  return `${Math.floor(totalSecs / 60)}m ${totalSecs % 60}s`;
-}
+const formatDurationMs = formatStepDuration;
+const formatWorkingDuration = formatWorkingElapsed;
 
 function formatTokens(n?: number): string {
   if (!n) return '';

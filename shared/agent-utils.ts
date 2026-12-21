@@ -12,6 +12,7 @@ import type {
 import type { AgentMessage, LocalAgentInfo } from './types.ts';
 import { mediaLimitMessage } from './media-limit.ts';
 import { isOpenDesignVideoDownloadError, videoDownloadAuthExpiredMessage, videoDownloadFailureMessage } from './video-download-error.ts';
+import { localizeFixedToolSummary, localizeToolLabelForUi } from './agent-tool-copy.ts';
 export {
   isSessionSnapshotStale,
   resolveLegacyCanvasId,
@@ -1550,7 +1551,7 @@ const TOOL_LABELS_ZH: Record<string, string> = {
 
 export function localizeAgentToolLabel(label: string, isZh: boolean): string {
   if (label === 'Stitched final video with FFmpeg') label = 'Stitched final video';
-  if (!isZh || !label) return label;
+  if (!isZh || !label) return label && localizeToolLabelForUi(label);
   const exact = TOOL_LABELS_ZH[label];
   if (exact) return exact;
   if (label.startsWith('Added node: ')) return `添加节点：${label.slice('Added node: '.length)}`;
@@ -1627,12 +1628,11 @@ export function formatAgentToolSummary(
   const raw = ev.summary?.trim();
   if (!raw) return undefined;
   if (raw === CANVAS_EDIT_DECLINED) return localizeAgentToolLabel(raw, isZh);
+  const fixed = localizeFixedToolSummary(raw, isZh); if (fixed) return fixed;
 
   const friendlyError = humanizeRawAgentError(raw, isZh);
   if (friendlyError) return friendlyError;
-
-  const normTool = ev.tool ? normalizeOpenTvToolName(ev.tool) : '';
-  let jsonCandidate: string | undefined;
+  const normTool = ev.tool ? normalizeOpenTvToolName(ev.tool) : ''; let jsonCandidate: string | undefined;
   if (raw.startsWith('{') || raw.startsWith('[')) {
     jsonCandidate = raw;
   } else {
