@@ -1429,3 +1429,69 @@
     width: 72px;
   }
 }
+
+/* ==================== Muse Pool gateway card ==================== */
+.otv-muse-pool-card {
+  background: var(--otv-surface-2);
+  gap: var(--od-space-12);
+}
+
+.otv-muse-pool-head {
+  align-items: flex-start;
+  gap: var(--od-space-10);
+}
+
+.otv-muse-pool-heading {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--od-space-4);
+  min-width: 0;
+}
+
+.otv-muse-pool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--od-space-10) var(--od-space-14);
+  margin: 0;
+}
+
+.otv-muse-pool-pair {
+  display: flex;
+  flex-direction: column;
+  gap: var(--od-space-4);
+  min-width: 0;
+}
+
+.otv-muse-pool-pair dt {
+  color: var(--otv-text-3);
+  font-size: var(--od-text-xs);
+}
+
+.otv-muse-pool-pair dd {
+  margin: 0;
+  font-size: var(--od-text-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.otv-muse-pool-models ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--od-space-6);
+  margin: var(--od-space-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.otv-muse-pool-models li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--od-space-6) var(--od-space-8);
+  font-size: var(--od-text-sm);
+}
+
+.otv-muse-pool-model-name {
+  font-weight: 600;
+}

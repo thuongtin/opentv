@@ -32,6 +32,7 @@ export const BRAND_ICON_SPECS: Readonly<Record<string, BrandIconSpec>> = Object.
   deepseek: { file: 'deepseek-color.svg' },
   comfyui: { file: 'comfyui-color.svg' },
   minimax: { file: 'minimax-color.svg' },
+  'muse-pool': { file: 'muse-pool.svg', padded: true },
   antigravity: { file: 'antigravity-color.svg' },
   codex: { file: 'codex-color.svg', markFile: 'codex-mark.svg', padded: true },
   'claude-code': { file: 'claudecode-color.svg' },

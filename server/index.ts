@@ -151,7 +151,7 @@ import {
   createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
 } from './providers/store.ts';
 import { isModelAvailable } from '../shared/model-capabilities.ts';
-import { currentTextTarget } from './agents/text-target.ts';
+import { registerProviderStatusRoutes } from './providers/status-routes.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
 import { SkillStore, SkillStoreError, type SkillStoreOptions } from './skills/store.ts';
@@ -2431,10 +2431,7 @@ export async function createServer(
 
   // ==================== PROVIDERS, MODELS & ACCOUNT ====================
 
-  api.get('/providers/:id/text-target', async (c) => {
-    const target = await currentTextTarget(providers, c.req.param('id')).catch(() => null);
-    return c.json({ target }, 200, { 'Cache-Control': 'no-store' });
-  });
+  registerProviderStatusRoutes(api, providers);
 
   api.get('/providers', async (c) => {
     const list = await providers.listProviders();

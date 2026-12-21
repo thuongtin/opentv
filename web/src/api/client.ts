@@ -1030,10 +1030,10 @@ export const api = {
     return unwrap<AgentSession>(data, 'session');
   },
 
+  getMusePoolStatus: (providerId: string) => request<import('@shared/muse-pool').MusePoolStatusSnapshot>(`/providers/${encodeURIComponent(providerId)}/muse-pool/status`),
+
   async getTextTarget(providerId: string) {
-    const data = await request<{ target: AgentSession['textTarget'] | null }>(
-      `/providers/${encodeURIComponent(providerId)}/text-target`,
-    );
+    const data = await request<{ target: AgentSession['textTarget'] | null }>(`/providers/${encodeURIComponent(providerId)}/text-target`);
     return data.target;
   },
 

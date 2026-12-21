@@ -21,7 +21,7 @@ import { api } from '../../api/client';
 import { modelKey } from '../../platform/models';
 import { useI18n } from '../../store/useI18n';
 import { planLabel, useAppStore } from '../../store/useAppStore';
-import { LocalH3Card } from './LocalH3Card';
+import { LocalVideoProviderCard } from './MusePoolCard';
 import { ModelAvatar, ProviderAvatar } from '../common/BrandIcons';
 import { TextTargetLabel, useTextTarget } from '../agent/TextService';
 import { SelectDropdown } from '../common/SelectDropdown';
@@ -759,8 +759,8 @@ export function ModelProvidersSection() {
                 </div>
               )}
 
-              {/* Local MiniMax H3 dedicated inline setup & doctor card */}
-              {activeProvider.kind === 'local-video' && <LocalH3Card />}
+              {/* Local H3 setup & doctor card, or the Muse Pool gateway card for that local-video engine */}
+              {activeProvider.kind === 'local-video' && <LocalVideoProviderCard provider={activeProvider} models={providerModels} refreshKey={result} />}
 
               {/* BYOK Configuration Card (only for non-account & non-local-video providers) */}
               {activeProvider.kind !== 'opendesign-account' && activeProvider.kind !== 'local-video' && (
