@@ -34,6 +34,21 @@ import {
   type MusePoolVideoJobResponse,
   type MusePoolVideoMode,
 } from './muse-pool-media.ts';
+import {
+  classifyMusePoolTransportError,
+  createMusePoolClientJobId,
+  createMusePoolOutage,
+  MUSE_POOL_MAX_AUTO_RESUBMITS,
+  MUSE_POOL_NOT_SUBMITTED_ERROR_CODES,
+  MUSE_POOL_TRANSIENT_HTTP_STATUSES,
+  musePoolImageUnreachableMessage,
+  musePoolJobLostMessage,
+  musePoolJobStoppedMessage,
+  musePoolPollUnreachableMessage,
+  musePoolResubmitLimitMessage,
+  musePoolSubmitUncertainMessage,
+  musePoolSubmitUnreachableMessage,
+} from './muse-pool-reconnect.ts';
 
 export {
   clampMusePoolDuration,
@@ -259,23 +274,11 @@ export async function generateViaMusePoolVideo(
 
   await opts.onProgress?.('Submitting video job to Muse Pool gateway...');
 
-  let createRes: { ok: boolean; status: number; text: string };
-  try {
-    createRes = await fetchText(
-      videosUrl,
-      { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }, requestId), body: JSON.stringify(payload) },
-      opts.signal,
-      60_000,
-    );
-  } catch (err) {
-    if (opts.signal?.aborted) throw new Error('Muse Pool video generation cancelled');
-    throw new Error(`Muse Pool /v1/videos request failed: ${sanitizeMusePoolErrorDetail(err instanceof Error ? err.message : String(err), opts.apiKey)}`);
-  }
-
-  if (!createRes.ok) throw formatMusePoolHttpError('Muse Pool /v1/videos failed', createRes.status, createRes.text, opts.apiKey, requestId);
-  let job = parseJsonObject<MusePoolVideoJobResponse>(createRes.text, 'Muse Pool /v1/videos returned invalid JSON');
-  const jobId = typeof job.id === 'string' && job.id.trim() ? job.id.trim() : undefined;
+  const cancelledError = () => new Error('Muse Pool video generation cancelled');
+  const outage = createMusePoolOutage(opts, opts.signal, opts.onProgress);
+  let jobId: string | undefined;
   let cancelDispatched = false;
+  let deadline = Number.POSITIVE_INFINITY;
 
   const cancelRemoteJob = async (): Promise<void> => {
     if (!jobId || cancelDispatched) return;
@@ -295,6 +298,76 @@ export async function generateViaMusePoolVideo(
     }
   };
 
+  // Reads a job, waiting out gateway outages. Returns null when the gateway
+  // answers 404 (it restarted, or never received the job).
+  const lookupJob = async (id: string, onUnreachable: () => Error): Promise<MusePoolVideoJobResponse | null> => {
+    for (;;) {
+      if (opts.signal?.aborted) throw cancelledError();
+      let res: { ok: boolean; status: number; text: string };
+      try {
+        res = await fetchText(
+          `${videosUrl}/${encodeURIComponent(id)}`,
+          { method: 'GET', headers: buildMusePoolHeaders(opts.apiKey, { Accept: 'application/json' }, requestId) },
+          opts.signal,
+          15_000,
+        );
+      } catch (err) {
+        if (opts.signal?.aborted) throw cancelledError();
+        if (!classifyMusePoolTransportError(err)) throw err;
+        if (await outage.wait()) continue;
+        throw onUnreachable();
+      }
+      if (MUSE_POOL_TRANSIENT_HTTP_STATUSES.has(res.status) || (res.ok && !res.text.trim())) {
+        if (await outage.wait()) continue;
+        throw onUnreachable();
+      }
+      // Time spent waiting for the gateway does not count against the render budget.
+      deadline += outage.reset();
+      if (res.status === 404) return null;
+      if (!res.ok) throw formatMusePoolHttpError('Muse Pool video poll failed', res.status, res.text, opts.apiKey, requestId);
+      return parseJsonObject<MusePoolVideoJobResponse>(res.text, `Muse Pool video poll returned invalid JSON for job ${id}`);
+    }
+  };
+
+  // Sends the job with a client-chosen job_id, so a resend reaching a gateway
+  // that already has it is deduplicated instead of rendering twice.
+  const submitJob = async (clientJobId: string): Promise<MusePoolVideoJobResponse> => {
+    const body = JSON.stringify({ ...payload, job_id: clientJobId });
+    for (;;) {
+      if (opts.signal?.aborted) throw cancelledError();
+      let res: { ok: boolean; status: number; text: string };
+      try {
+        res = await fetchText(
+          videosUrl,
+          { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }, requestId), body },
+          opts.signal,
+          60_000,
+        );
+      } catch (err) {
+        if (opts.signal?.aborted) throw cancelledError();
+        const failure = classifyMusePoolTransportError(err);
+        if (failure === 'refused') {
+          if (await outage.wait()) continue;
+          throw new Error(musePoolSubmitUnreachableMessage(outage.windowMs));
+        }
+        if (failure === 'dropped') {
+          const found = await lookupJob(clientJobId, () => new Error(musePoolSubmitUncertainMessage()));
+          if (found) return { ...found, id: typeof found.id === 'string' && found.id.trim() ? found.id : clientJobId };
+          throw new Error(musePoolSubmitUncertainMessage());
+        }
+        throw new Error(`Muse Pool /v1/videos request failed: ${sanitizeMusePoolErrorDetail(err instanceof Error ? err.message : String(err), opts.apiKey)}`);
+      }
+      // 503 on POST /v1/videos means the pool was paused or not ready: no job was created.
+      if (res.status === 503) {
+        if (await outage.wait()) continue;
+        throw new Error(musePoolSubmitUnreachableMessage(outage.windowMs));
+      }
+      outage.reset();
+      if (!res.ok) throw formatMusePoolHttpError('Muse Pool /v1/videos failed', res.status, res.text, opts.apiKey, requestId);
+      return parseJsonObject<MusePoolVideoJobResponse>(res.text, 'Muse Pool /v1/videos returned invalid JSON');
+    }
+  };
+
   const extractDirectOutput = async (body: MusePoolVideoJobResponse): Promise<MusePoolMediaOutput[] | null> => {
     if (Array.isArray(body.data) && body.data.length > 0) {
       const outs: MusePoolMediaOutput[] = [];
@@ -311,31 +384,33 @@ export async function generateViaMusePoolVideo(
     return null;
   };
 
-  try {
-    if (opts.signal?.aborted) throw new Error('Muse Pool video generation cancelled');
-    const immediate = await extractDirectOutput(job);
-    if (immediate) return { outputs: immediate, predictionId: jobId };
-    if (!jobId) throw new Error('Muse Pool /v1/videos returned neither video outputs nor a job id');
-
-    const deadline = Date.now() + (opts.timeoutMs ?? 15 * 60_000);
+  // Polls one job to the end. Returns 'resubmit' only when the gateway reports
+  // that the job never reached the upstream service.
+  const pollJob = async (initial: MusePoolVideoJobResponse, id: string): Promise<MusePoolGenerationResult | 'resubmit'> => {
+    let job = initial;
+    deadline = Date.now() + (opts.timeoutMs ?? 15 * 60_000);
     let pollDelayMs = Math.max(5, opts.pollIntervalMs ?? 250);
     const maxPollDelayMs = opts.pollIntervalMs !== undefined ? Math.max(5, opts.pollIntervalMs) : 1_500;
 
     while (Date.now() < deadline) {
-      if (opts.signal?.aborted) throw new Error('Muse Pool video generation cancelled');
+      if (opts.signal?.aborted) throw cancelledError();
       const status = (job.status || '').toLowerCase();
-      if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {
+      if (status === 'cancelled' || status === 'canceled') {
+        throw new Error(musePoolJobStoppedMessage(id));
+      }
+      if (status === 'failed' || status === 'error') {
+        if (MUSE_POOL_NOT_SUBMITTED_ERROR_CODES.has(musePoolJobErrorCode(job.error))) return 'resubmit';
         const rawErr = typeof job.error === 'string' ? job.error : job.error !== undefined ? JSON.stringify(job.error) : status;
         const safeDetail = sanitizeMusePoolErrorDetail(rawErr, opts.apiKey);
-        throw new Error(safeDetail ? `Muse Pool video job ${jobId} failed: ${safeDetail}` : `Muse Pool video job ${jobId} failed (${status})`);
+        throw new Error(safeDetail ? `Muse Pool video job ${id} failed: ${safeDetail}` : `Muse Pool video job ${id} failed (${status})`);
       }
       if (status === 'completed' || status === 'succeeded' || status === 'done') {
         const direct = await extractDirectOutput(job);
-        if (direct) return { outputs: direct, predictionId: jobId };
-        const contentUrl = `${videosUrl}/${encodeURIComponent(jobId)}/content`;
+        if (direct) return { outputs: direct, predictionId: id };
+        const contentUrl = `${videosUrl}/${encodeURIComponent(id)}/content`;
         return {
           outputs: [await downloadBinary(contentUrl, rootUrl, opts.apiKey, opts.signal, 120_000, 'video/mp4', 'Muse Pool video download failed', requestId)],
-          predictionId: jobId,
+          predictionId: id,
         };
       }
 
@@ -344,20 +419,34 @@ export async function generateViaMusePoolVideo(
       await delay(pollDelayMs, undefined, { signal: opts.signal });
       pollDelayMs = Math.min(maxPollDelayMs, Math.round(pollDelayMs * 1.5));
 
-      const pollRes = await fetchText(
-        `${videosUrl}/${encodeURIComponent(jobId)}`,
-        { method: 'GET', headers: buildMusePoolHeaders(opts.apiKey, { Accept: 'application/json' }, requestId) },
-        opts.signal,
-        15_000,
-      );
-      if (!pollRes.ok) throw formatMusePoolHttpError('Muse Pool video poll failed', pollRes.status, pollRes.text, opts.apiKey, requestId);
-      job = parseJsonObject<MusePoolVideoJobResponse>(pollRes.text, `Muse Pool video poll returned invalid JSON for job ${jobId}`);
+      const next = await lookupJob(id, () => new Error(musePoolPollUnreachableMessage(id, outage.windowMs)));
+      if (!next) throw new Error(musePoolJobLostMessage(id));
+      job = next;
     }
-    throw new Error(`Muse Pool video job ${jobId} timed out`);
+    throw new Error(`Muse Pool video job ${id} timed out`);
+  };
+
+  try {
+    let clientJobId = createMusePoolClientJobId();
+    let job = await submitJob(clientJobId);
+    for (let resubmits = 0; ; resubmits++) {
+      jobId = typeof job.id === 'string' && job.id.trim() ? job.id.trim() : undefined;
+      cancelDispatched = false;
+      if (opts.signal?.aborted) throw cancelledError();
+      const immediate = await extractDirectOutput(job);
+      if (immediate) return { outputs: immediate, predictionId: jobId };
+      if (!jobId) throw new Error('Muse Pool /v1/videos returned neither video outputs nor a job id');
+      const outcome = await pollJob(job, jobId);
+      if (outcome !== 'resubmit') return outcome;
+      if (resubmits >= MUSE_POOL_MAX_AUTO_RESUBMITS) throw new Error(musePoolResubmitLimitMessage(jobId));
+      await opts.onProgress?.('Muse Accounts restarted before the video job reached the service. Sending it again...');
+      clientJobId = `${clientJobId}_r${resubmits + 1}`;
+      job = await submitJob(clientJobId);
+    }
   } catch (err) {
     if (opts.signal?.aborted) {
       await cancelRemoteJob();
-      throw new Error('Muse Pool video generation cancelled');
+      throw cancelledError();
     }
     if (err instanceof MusePoolEndpointError) throw err;
     if (err instanceof Error) {
@@ -366,6 +455,13 @@ export async function generateViaMusePoolVideo(
     }
     throw new Error(sanitizeMusePoolErrorDetail(String(err), opts.apiKey) || 'Muse Pool video generation failed');
   }
+}
+
+function musePoolJobErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string') {
+    return (error as { code: string }).code;
+  }
+  return '';
 }
 
 export async function generateViaMusePoolImage(
@@ -395,17 +491,31 @@ export async function generateViaMusePoolImage(
 
   await opts.onProgress?.('Generating image via Muse Pool gateway...');
 
+  // Only a refused connection is retried: the gateway never saw that request.
+  // A connection dropped mid-request may already have used quota, so it fails.
+  const outage = createMusePoolOutage(opts, opts.signal, opts.onProgress);
   let res: { ok: boolean; status: number; text: string };
-  try {
-    res = await fetchText(
-      `${v1Url}/images/generations`,
-      { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }, requestId), body: JSON.stringify(payload) },
-      opts.signal,
-      opts.timeoutMs ?? MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS,
-    );
-  } catch (err) {
-    if (opts.signal?.aborted) throw new Error('Muse Pool image generation cancelled');
-    throw new Error(`Muse Pool /v1/images/generations failed: ${sanitizeMusePoolErrorDetail(err instanceof Error ? err.message : String(err), opts.apiKey)}`);
+  for (;;) {
+    try {
+      res = await fetchText(
+        `${v1Url}/images/generations`,
+        { method: 'POST', headers: buildMusePoolHeaders(opts.apiKey, { 'Content-Type': 'application/json' }, requestId), body: JSON.stringify(payload) },
+        opts.signal,
+        opts.timeoutMs ?? MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS,
+      );
+      break;
+    } catch (err) {
+      if (opts.signal?.aborted) throw new Error('Muse Pool image generation cancelled');
+      if (classifyMusePoolTransportError(err) === 'refused') {
+        const waited = await outage.wait().catch((waitErr: unknown) => {
+          if (opts.signal?.aborted) throw new Error('Muse Pool image generation cancelled');
+          throw waitErr;
+        });
+        if (waited) continue;
+        throw new Error(musePoolImageUnreachableMessage(outage.windowMs));
+      }
+      throw new Error(`Muse Pool /v1/images/generations failed: ${sanitizeMusePoolErrorDetail(err instanceof Error ? err.message : String(err), opts.apiKey)}`);
+    }
   }
 
   if (!res.ok) throw formatMusePoolHttpError('Muse Pool /v1/images/generations failed', res.status, res.text, opts.apiKey, requestId);

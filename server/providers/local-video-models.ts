@@ -1,6 +1,7 @@
 import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 import { MissingProviderCredentialsError } from './errors.ts';
 import { MUSE_POOL_ASPECT_RATIOS, type MusePoolVideoMode } from './muse-pool.ts';
+import type { MusePoolReconnectOptions } from './muse-pool-reconnect.ts';
 
 export type LocalVideoEngine = 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn' | 'muse-pool';
 
@@ -10,7 +11,7 @@ export interface LocalMediaOutput {
   sourceUrl?: string;
 }
 
-export interface LocalVideoGenerationOptions {
+export interface LocalVideoGenerationOptions extends MusePoolReconnectOptions {
   beforeDispatch?: () => Promise<void>;
   providerId?: string;
   baseUrl?: string;
@@ -35,7 +36,7 @@ export interface LocalVideoGenerationOptions {
   onProgress?: (status: string) => void | Promise<void>;
 }
 
-export interface LocalImageGenerationOptions {
+export interface LocalImageGenerationOptions extends MusePoolReconnectOptions {
   providerId?: string;
   baseUrl?: string;
   apiKey?: string;

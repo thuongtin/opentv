@@ -140,7 +140,7 @@ above. Agents connected over MCP can do the same with `opentv_add_node`
 | Symptom | Cause | What to do |
 | --- | --- | --- |
 | `HTTP 401` from the gateway or the provider test | Missing or rotated token | Copy the current token from the Pool view and save the provider again |
-| `ECONNREFUSED 127.0.0.1:8317` | Gateway is off or Muse Accounts is not running | Start Muse Accounts and switch the gateway on |
+| `ECONNREFUSED 127.0.0.1:8317`, or a node stuck on "Waiting for Muse Accounts to reconnect" | Gateway is off or Muse Accounts is not running | Start Muse Accounts and switch the gateway on. A waiting node continues by itself for up to 10 minutes |
 | `Muse protocol: identity_unverified` on chat | The leased account has no verified Muse viewer id. Accounts added without a web sign-in can lack it. The gateway marks it not retryable | Sign the account in again through the web login in Muse Accounts so it records the viewer id, or exclude that account |
 | Image fails with `The operation was aborted` | The gateway answers image requests only when the image is ready. It allows 240 s plus queue time | Update OpenTV to a build that waits 6 minutes for images, and check `/v1/pool/status` for a stuck job |
 | `QUOTA_DEPLETED`, `VIDEO_WEEKLY_LIMIT`, `VIDEO_ROLLING_LIMIT` | Account limits reached | Wait for the reset or add accounts. Retrying immediately does not help |
@@ -151,6 +151,29 @@ above. Agents connected over MCP can do the same with `opentv_add_node`
 
 The error codes come from the gateway's failure classifier and are passed
 through in the OpenTV job error.
+
+### When Muse Accounts quits or restarts during a generation
+
+Muse Accounts keeps video jobs in memory. When the app quits or the gateway is
+switched off, it cancels every running job, and after a restart
+`GET /v1/videos/{id}` answers 404 for the old id. The job may already have
+reached Muse and used quota, but the gateway cannot fetch its result any more.
+
+The muse-pool provider handles this without spending quota twice:
+
+| Situation | What OpenTV does |
+| --- | --- |
+| Gateway not running when a job is sent (`ECONNREFUSED`), or `POST /v1/videos` answers 503 (paused, not ready) | The gateway never created a job. The node shows "Waiting for Muse Accounts to reconnect" and sends the same request again when the gateway is back |
+| Gateway goes away while a video renders (refused, reset, 502, 503, 504) | Waits with backoff (1 s doubling to 15 s, with jitter) for up to 10 minutes, then keeps polling the same job id. Waiting time does not count against the 15 minute render limit |
+| Connection dropped after the video request was sent | Looks the job up by the `job_id` OpenTV chose and resumes it. If the gateway has no record of it, the node fails without sending it again |
+| Gateway is back but no longer has the job (404), or reports it `cancelled` | The node fails with a message that says so. It does not send the job again, because the first request may already have used quota. Run the node again by hand |
+| Gateway reports the job failed with `INTERRUPTED_BEFORE_SUBMIT` | The job never reached Muse, so OpenTV sends it once more with a new `job_id`. It never does this more than once per run |
+| Gateway does not come back within 10 minutes | The node fails and asks you to open Muse Accounts and run it again |
+| Image request (synchronous) | Sent again only after a refused connection. A connection dropped mid-request fails without a resend |
+
+Every `POST /v1/videos` carries a client `job_id` (`otvjob_` plus 24 hex
+characters). The gateway deduplicates on it, so a resend that reaches a gateway
+which already has the job returns that job instead of starting another one.
 
 ### Tracing one generation across OpenTV and Muse Accounts
 
