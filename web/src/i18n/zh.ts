@@ -37,6 +37,7 @@ export const zh = {
     changed: '输入已变化，请重新添加或清除蒙版',
     hint: '透明区域将被重绘，尺寸需与首图一致',
     invalid: '请选择带透明区域、小于 4 MiB 且不超过 1600 万像素的 PNG',
+    uploadFailed: '蒙版上传失败，请重试',
     summary: (refs: number, masks: number) => `首图 1 张 · 参考图 ${refs} 张 · 蒙版 ${masks} 张 · 提示词 1 条`,
   },
   login: {

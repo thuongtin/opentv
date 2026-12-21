@@ -73,7 +73,7 @@ export function DockImageMask({ node, model, busy, setBusy }: {
         imageCount: images.length, route: destination.route,
       } }, true, true);
     } catch {
-      state.pushToast('Upload failed', 'error');
+      state.pushToast(t.uploadFailed, 'error');
     } finally {
       setBusy(false);
     }

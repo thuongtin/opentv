@@ -45,6 +45,7 @@ export const viUpstream019: Record<string, string> = {
   'First image': 'Ảnh đầu tiên',
   'Transparent areas will be redrawn. Match the first image size.': 'Vùng trong suốt sẽ được vẽ lại. Hãy dùng đúng kích thước ảnh đầu tiên.',
   'Choose a PNG under 4 MiB, up to 16 MP, with transparent areas.': 'Hãy chọn ảnh PNG dưới 4 MiB, tối đa 16 MP, có vùng trong suốt.',
+  'Mask upload failed. Try again.': 'Tải mask lên thất bại. Hãy thử lại.',
   'Add the first image to use a mask.': 'Hãy thêm ảnh đầu tiên để dùng mask.',
   'Preview mask': 'Xem trước mask',
   '1 source · {0} references · {1} masks · 1 prompt': '1 nguồn · {0} tham chiếu · {1} mask · 1 prompt',

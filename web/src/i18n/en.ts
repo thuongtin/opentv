@@ -37,6 +37,7 @@ export const en = {
     changed: 'Inputs changed. Reattach or clear the mask.',
     hint: 'Transparent areas will be redrawn. Match the first image size.',
     invalid: 'Choose a PNG under 4 MiB, up to 16 MP, with transparent areas.',
+    uploadFailed: 'Mask upload failed. Try again.',
     summary: (refs: number, masks: number) => `1 source · ${refs} reference${refs === 1 ? '' : 's'} · ${masks} mask${masks === 1 ? '' : 's'} · 1 prompt`,
   },
   login: {
