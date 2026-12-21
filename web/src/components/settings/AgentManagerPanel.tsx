@@ -6,6 +6,7 @@ import { Button } from 'open-design-ui/button';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import { AgentAvatar } from '../common/BrandIcons';
+import { tv } from '@/i18n/vi/runtime';
 
 export function AgentManagerPanel() {
   const t = useI18n();
@@ -98,7 +99,7 @@ export function AgentManagerPanel() {
               />
             </div>
             <div className="otv-form-stack">
-              <label className="otv-muted" style={{ fontSize: 'var(--od-text-xs)' }}>Args Template</label>
+              <label className="otv-muted" style={{ fontSize: 'var(--od-text-xs)' }}>{tv('Args Template')}</label>
               <input
                 className="otv-input"
                 value={args}
@@ -106,7 +107,7 @@ export function AgentManagerPanel() {
               />
             </div>
             <div className="otv-form-stack">
-              <label className="otv-muted" style={{ fontSize: 'var(--od-text-xs)' }}>Description</label>
+              <label className="otv-muted" style={{ fontSize: 'var(--od-text-xs)' }}>{tv('Description')}</label>
               <input
                 className="otv-input"
                 value={description}
@@ -135,7 +136,7 @@ export function AgentManagerPanel() {
               <AgentAvatar agentId="opentv-native" size="sm" />
               <strong>{locale === 'zh-CN' ? `${BRAND.displayName} 内置创作 Agent` : `${BRAND.displayName} Native Creative Agent`}</strong>
             </div>
-            <span className="otv-badge otv-badge-success">Built-in</span>
+            <span className="otv-badge otv-badge-success">{tv('Built-in')}</span>
           </div>
           <div className="otv-muted" style={{ fontSize: 'var(--od-text-sm)' }}>
             {locale === 'zh-CN'

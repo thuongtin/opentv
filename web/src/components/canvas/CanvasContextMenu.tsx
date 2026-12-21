@@ -11,7 +11,7 @@ import { DuplicateIcon } from '@/components/common/ToolIcons';
 import { Button } from 'open-design-ui/button';
 import { Divider } from 'open-design-ui/divider';
 import type { NodeType } from '@shared/types';
-import { getTranslations } from '@/i18n';
+import { getTranslations, localeForZhFlag } from '@/i18n';
 import { getNodeTypeIcon } from '../drawers/NodeListDrawer';
 
 export type CanvasContextMenuTarget =
@@ -88,7 +88,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
   onDeleteEdge,
   onClose,
 }) => {
-  const { workspace } = getTranslations(isZh ? 'zh-CN' : 'en-US');
+  const { workspace } = getTranslations(localeForZhFlag(isZh));
   const showBatchRegenerate = staleCount > 1;
   const menuRef = useRef<HTMLDivElement>(null);
 

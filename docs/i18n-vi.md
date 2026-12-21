@@ -52,6 +52,15 @@ plural suffix placeholder may be dropped. No em dash.
 At runtime the UI scan (headless, `vi-VN`) finds no Han text on the app routes
 other than the remote community data above.
 
+## Coverage pass (follow-up)
+
+- `shared/` and `web/src/i18n/` files that hold user-facing copy (`LIMITED_INLINE_FILES` in `web/vite-plugin-vi-inline.ts`) go through the same inline rewrite. Shared code that cannot import the web runtime calls `uiEnglish()` (`shared/node-validation-locale.ts`), which the web runtime backs with the catalog.
+- Components that call `getTranslations(isZh ? 'zh-CN' : 'en-US')` must use `localeForZhFlag(isZh)` so vi-VN does not fall back to English.
+- The plugin also rewrites object and array literals on the English side of a locale pair.
+- `tests/localization-vi-browser.test.ts` opens the main routes, every settings section and the canvas context menu in vi-VN and fails on any visible text that has a Vietnamese catalog entry but is still English. It skips without `CHROME_PATH` or `web/dist`.
+- Switching language still reloads the page (`reloadForViSwitch`): much copy is built at module load (constants, tables, store defaults), so a live switch would need every such site made reactive. Risk outweighs the gain.
+- Kept in English on purpose: protocol and field names (`API Key`, `Base URL`, `Agent ID`, `Binary / Command`), brand and model names, React Flow built-in aria hints, model-facing prompt text.
+
 ## Upstream sync notes
 
 Files upstream also edits and that carry fork changes: `web/src/store/useAppStore.ts`,

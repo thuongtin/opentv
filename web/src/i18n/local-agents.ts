@@ -95,6 +95,6 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
   },
 };
 
-export function getLocalAgentProbeCopy(locale: string): LocalAgentProbeCopy {
+export function getLocalAgentProbeCopy(locale: string | boolean): LocalAgentProbeCopy {
   return pickCopy(locale, COPY['zh-CN'], COPY['en-US']);
 }

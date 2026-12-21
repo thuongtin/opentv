@@ -44,6 +44,15 @@ function collectEnglishSide(node: ts.Node, out: Array<ts.StringLiteral | ts.NoSu
     return;
   }
   if (ts.isParenthesizedExpression(node)) return collectEnglishSide(node.expression, out);
+  // `isZh ? { a: '中文' } : { a: 'English' }` and `isZh ? [..] : [..]`: translate the display-looking values.
+  if (ts.isObjectLiteralExpression(node)) {
+    for (const prop of node.properties) if (ts.isPropertyAssignment(prop)) collectCopyValues(prop.initializer, out);
+    return;
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    for (const element of node.elements) collectCopyValues(element, out);
+    return;
+  }
   if (ts.isConditionalExpression(node)) {
     collectEnglishSide(node.whenTrue, out);
     collectEnglishSide(node.whenFalse, out);
@@ -55,8 +64,16 @@ function collectEnglishSide(node: ts.Node, out: Array<ts.StringLiteral | ts.NoSu
   }
 }
 
+function collectCopyValues(node: ts.Node, out: Array<ts.StringLiteral | ts.NoSubstitutionTemplateLiteral | ts.TemplateExpression>) {
+  if (isTextNode(node)) {
+    if (looksLikeCopy(literalText(node)) && !HAN.test(literalText(node))) out.push(node);
+    return;
+  }
+  if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)) collectEnglishSide(node, out);
+}
+
 /** English literals that sit opposite a Han literal in a conditional expression. */
-export function findInlineTargets(code: string, fileName = 'file.tsx', withTables = false) {
+export function findInlineTargets(code: string, fileName = 'file.tsx', withTables = false, hanOnly = true) {
   const kind = fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true, kind);
   const targets: Array<ts.StringLiteral | ts.NoSubstitutionTemplateLiteral | ts.TemplateExpression> = [];
@@ -65,13 +82,13 @@ export function findInlineTargets(code: string, fileName = 'file.tsx', withTable
     for (const item of found) if (!seen.has(item)) { seen.add(item); targets.push(item); }
   };
   (function visit(node: ts.Node) {
-    if (ts.isConditionalExpression(node) && hasHanText(node.whenTrue)) {
+    if (ts.isConditionalExpression(node) && (hasHanText(node.whenTrue) || ((ts.isObjectLiteralExpression(node.whenTrue) || ts.isArrayLiteralExpression(node.whenTrue)) && hasHanDeep(node.whenTrue)))) {
       const found: typeof targets = [];
       collectEnglishSide(node.whenFalse, found);
       add(found);
     }
     add(siblingTargets(node, withTables));
-    if (isTextNode(node) && isHanOnlyDisplay(node)) add([node]);
+    if (hanOnly && isTextNode(node) && isHanOnlyDisplay(node)) add([node]);
     ts.forEachChild(node, visit);
   })(source);
   return targets;
@@ -205,8 +222,18 @@ export function findTableReads(code: string, fileName = 'file.tsx'): ts.Expressi
   return found;
 }
 
+/**
+ * `shared/` and `web/src/i18n/` modules that build user-facing copy in code (not dictionaries). Only their locale conditionals are rewritten: model prompts
+ * and stored names in other shared files must keep their wording, and Han-only literals there are not display text.
+ */
+export const LIMITED_INLINE_FILES = /\/shared\/(agent-utils|agent-action|media-limit|provider-errors|canvas-ports)\.ts$|\/web\/src\/i18n\/(local-h3|video-orders)\.ts$/;
+
+export function isLimitedInlineFile(fileName: string): boolean {
+  return LIMITED_INLINE_FILES.test(fileName.replace(/\\/g, '/'));
+}
+
 export function inlineKeys(code: string, fileName?: string): string[] {
-  return findInlineTargets(code, fileName, true).map((node) => describe(node).key);
+  return findInlineTargets(code, fileName, true, !fileName || !isLimitedInlineFile(fileName)).map((node) => describe(node).key);
 }
 
 /** Rewrite the English side of locale conditionals to look up the Vietnamese catalog. */
@@ -215,7 +242,7 @@ export function transformInline(code: string, fileName = 'file.tsx'): string | n
   let current = code;
   let changed = false;
   for (let pass = 0; pass < 6; pass += 1) {
-    const targets = findInlineTargets(current, fileName);
+    const targets = findInlineTargets(current, fileName, false, !isLimitedInlineFile(fileName));
     // Replace only outermost nodes this pass; nested conditionals are handled by the next pass.
     const outer = targets.filter((node) => !targets.some((other) => other !== node && other.pos <= node.pos && other.end >= node.end));
     if (!outer.length) break;
@@ -251,7 +278,8 @@ export function viInlinePlugin() {
     enforce: 'pre' as const,
     transform(code: string, id: string) {
       const clean = id.split('?')[0];
-      if (!/\/web\/src\/.*\.tsx?$/.test(clean) || clean.includes('/i18n/') || clean.includes('/node_modules/')) return null;
+      const webFile = /\/web\/src\/.*\.tsx?$/.test(clean) && !clean.includes('/i18n/');
+      if ((!webFile && !isLimitedInlineFile(clean)) || clean.includes('/node_modules/')) return null;
       const out = transformInline(code, clean);
       return out ? { code: out, map: null } : null;
     },

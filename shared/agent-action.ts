@@ -1,5 +1,6 @@
 import type { AgentToolEvent } from './agent-types.ts';
 import { normalizeOpenTvToolName } from './agent-utils.ts';
+import { uiEnglish } from './node-validation-locale.ts';
 
 // Persist the reason separately so the timeline can render historical turns in either locale.
 const reasons = {
@@ -16,7 +17,7 @@ const reasons = {
 export type ActionBlockReason = keyof typeof reasons;
 
 export function actionBlockMessage(reason: ActionBlockReason, zh = false) {
-  return reasons[reason][zh ? 1 : 0];
+  return zh ? reasons[reason][1] : uiEnglish(reasons[reason][0]);
 }
 
 export function mayUseCredits(tool?: string) {

@@ -1,4 +1,5 @@
 import h3Copy from './local-h3-copy.json' with { type: 'json' };
+import { uiEnglish } from './node-validation-locale.ts';
 import dshTextErrors from './dsh-text-errors.json' with { type: 'json' };
 
 export type MediaLimit = 'video_concurrency_limit_exceeded' | 'tier_limit_exceeded' | 'rate_limited';
@@ -29,7 +30,7 @@ export function localH3WeightMessage(message: string, zh: boolean) {
     : /Verify FL2VA weights in Local H3 settings|h3\.c binary connected, but model weights/i.test(message)
       ? 'Metal' : undefined;
   if (!engine) return;
-  return h3Copy.weights[zh ? 'zh' : 'en'].replace('{engine}', engine);
+  return (zh ? h3Copy.weights.zh : uiEnglish(h3Copy.weights.en)).replace('{engine}', engine);
 }
 
 export function sanitizeUserErrorMessage(message: string | undefined, zh: boolean): string | undefined {
@@ -37,10 +38,8 @@ export function sanitizeUserErrorMessage(message: string | undefined, zh: boolea
   const weights = localH3WeightMessage(message, zh);
   if (weights) return weights;
   // Canvas workflows persist the message without the agent error code.
-  if (zh) {
-    for (const copy of Object.values(dshTextErrors)) {
-      if (message === copy['en-US']) return copy['zh-CN'];
-    }
+  for (const copy of Object.values(dshTextErrors)) {
+    if (message === copy['en-US']) return zh ? copy['zh-CN'] : uiEnglish(message);
   }
   if (CANVAS_REVISION_CONFLICT_RE.test(message)) {
     return mediaLimitMessage('CANVAS_REVISION_CONFLICT', zh);

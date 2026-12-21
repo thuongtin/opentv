@@ -33,9 +33,7 @@ import { api } from '../../api/client';
 import { defaultModelChoices, modelKey, pinnedKey } from '../../platform/models';
 import { showAccountAction, showPricing, planLabel, useAppStore, type ThemeMode } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
-import {
-  trackUiClick,
-} from '../../tracking/tracert';
+import { trackUiClick } from '../../tracking/tracert';
 import { getClientDiagnosticsSnapshot } from '../../diagnostics/clientDiagnostics';
 import { normalizeTrackingAgentId } from '@shared/tracking-config';
 import type { CanvasInputMode, CanvasScrollbarMode } from '../../utils/canvasInput';
@@ -62,6 +60,7 @@ import { LazyStyle } from '../common/LazyStyle';
 import settingsCss from '@/components/settings/settingsStyles';
 import { SettingsNavRail } from './SettingsNavRail';
 import { sendUpdateReadyAction, updateReadyText, useUpdateReady } from '../updates/updateReady';
+import { tv } from '@/i18n/vi/runtime';
 
 export function SettingsCenter() {
   const locale = useAppStore((s) => s.locale);
@@ -910,7 +909,7 @@ export function SettingsCenter() {
             <div className="otv-sc-card">
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">Streamable HTTP Endpoint</div>
+                  <div className="otv-sc-row-label">{tv('Streamable HTTP Endpoint')}</div>
                   <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>
                     {mcpConfig?.endpoint}
                   </div>
@@ -926,7 +925,7 @@ export function SettingsCenter() {
               </div>
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">Stdio Command</div>
+                  <div className="otv-sc-row-label">{tv('Stdio Command')}</div>
                   <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>
                     {mcpConfig?.stdioCommand ?? 'npm run mcp'}
                   </div>
@@ -1568,7 +1567,7 @@ export function SettingsCenter() {
                   />
                 </svg>
               </div>
-              <h2 className="otv-sc-page-title" style={{ marginTop: 'var(--od-space-4)' }}>{BRAND.displayName} Studio</h2>
+              <h2 className="otv-sc-page-title" style={{ marginTop: 'var(--od-space-4)' }}>{BRAND.displayName} {tv('Studio')}</h2>
               <p className="otv-sc-page-desc">
                 {isZh
                   ? '开源本地无限画布 AI 影视创作工作室 — Higgsfield & LibTV 开源替代'

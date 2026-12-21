@@ -1,7 +1,8 @@
-import { registerNodeValidationTranslator } from '../../../../shared/node-validation-locale.ts';
+import { registerNodeValidationTranslator, registerUiTranslator } from '../../../../shared/node-validation-locale.ts';
 import { viCatalog } from './catalog.ts';
 
 registerNodeValidationTranslator((english) => viCatalog[english]);
+registerUiTranslator((english) => (isVietnamese() ? viCatalog[english] : undefined));
 
 let readLocale: () => string = () => '';
 

@@ -2,7 +2,7 @@ import { BRAND } from '@shared/brand';
 import { visibleInterval } from '@/utils/visibleInterval';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { actionBlockMessage, generationLabel, mayUseCredits } from '@shared/agent-action';
-import { getTranslations } from '@/i18n';
+import { getTranslations, localeForZhFlag } from '@/i18n';
 import { AgentErrorNotice } from './AgentFeedback';
 import { api } from '../../api/client';
 import { trackUiClick } from '@/tracking/tracert';
@@ -1710,7 +1710,7 @@ const TimelineTurnBlock = React.memo<TimelineTurnBlockProps>(
         />
 
         {turn.assistantItems.map((assistant) => {
-          const declinedCopy = getTranslations(isZh ? 'zh-CN' : 'en-US').agentFeedback.declined;
+          const declinedCopy = getTranslations(localeForZhFlag(isZh)).agentFeedback.declined;
           const cleanedText = assistant.actionBlockReason
             ? actionBlockMessage(assistant.actionBlockReason, isZh)
             : assistant.approvalDeclined ? declinedCopy : stripStreamingChoiceCardFence(assistant.content || '');

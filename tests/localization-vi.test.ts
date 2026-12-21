@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { inlineKeys } from '../web/vite-plugin-vi-inline.ts';
+import { inlineKeys, isLimitedInlineFile } from '../web/vite-plugin-vi-inline.ts';
 import { getTranslations } from '../web/src/i18n/index.ts';
 import { musePoolText } from '../web/src/i18n/muse-pool.ts';
 import { viCatalog } from '../web/src/i18n/vi/catalog.ts';
@@ -28,7 +28,8 @@ function placeholders(text: string): string[] {
 
 test('every inline zh/en pair and Han-only literal in web/src has a Vietnamese catalog entry', () => {
   const missing: string[] = [];
-  for (const file of sourceFiles(join(root, 'web/src'))) {
+  const shared = ['shared', 'web/src/i18n'].flatMap((dir) => readdirSync(join(root, dir)).map((entry) => join(root, dir, entry))).filter(isLimitedInlineFile);
+  for (const file of [...sourceFiles(join(root, 'web/src')), ...shared]) {
     const code = readFileSync(file, 'utf8');
     if (!han.test(code)) continue;
     for (const key of inlineKeys(code, file)) {

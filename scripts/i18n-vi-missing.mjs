@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inlineKeys } from '../web/vite-plugin-vi-inline.ts';
+import { inlineKeys, isLimitedInlineFile } from '../web/vite-plugin-vi-inline.ts';
 import { viCatalog } from '../web/src/i18n/vi/catalog.ts';
 
 const root = join(fileURLToPath(import.meta.url), '../..');
@@ -15,6 +15,12 @@ const files = [];
     else if (/\.tsx?$/.test(entry.name)) files.push(path);
   }
 })(srcDir);
+for (const dir of ['shared', 'web/src/i18n']) {
+  for (const entry of readdirSync(join(root, dir))) {
+    const path = join(root, dir, entry);
+    if (isLimitedInlineFile(path)) files.push(path);
+  }
+}
 
 const missing = new Map();
 for (const file of files) {

@@ -32,6 +32,7 @@ import {
 import { useMediaPreviewUrl } from './RecoverableMedia';
 import { NodeFrame } from './NodeFrame';
 import { activeVisualTake, measuredSpecs, outputDuration } from '@/utils/takeSpecs';
+import { tv } from '@/i18n/vi/runtime';
 
 interface VideoTransportHudProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -75,7 +76,7 @@ const VideoTransportHud: React.FC<VideoTransportHudProps> = ({
       </Button>
       <span className="otv-video-hud-time">{formatMediaTime(currentTime, duration)}</span>
       <Slider
-        label="Seek video"
+        label={tv('Seek video')}
         className="otv-video-hud-scrubber"
         min={0}
         max={maxDuration}
