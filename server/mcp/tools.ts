@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
+import { MAX_WORKFLOW_CONCURRENCY, parseWorkflowScope, WORKFLOW_CONCURRENCY_HINT } from '../../shared/workflow-scope.ts';
 import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
 import { rankAgentModels } from '../agents/model-catalog.ts';
 import { canvasWrites, type TurnGuard } from '../agents/turn-guard.ts';
@@ -2266,7 +2266,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
       canvasId: z.string().optional(),
       nodeIds: z.array(z.string().min(1)).min(1).optional(),
       all: z.literal(true).optional(),
-      concurrency: z.number().int().positive().max(8).optional(),
+      concurrency: z.number().int().positive().max(MAX_WORKFLOW_CONCURRENCY).optional().describe(WORKFLOW_CONCURRENCY_HINT),
       stopOnError: z.boolean().optional(),
       requiredProviderId: z.string().trim().min(1).max(100).optional()
         .describe('Standalone MCP media source. Studio uses the user’s turn settings.'),

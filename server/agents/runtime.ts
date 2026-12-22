@@ -16,7 +16,7 @@ import { mkdtemp, mkdir, readdir, readFile, rmdir, rm, stat, writeFile } from 'n
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
+import { MAX_WORKFLOW_CONCURRENCY, parseWorkflowScope, WORKFLOW_CONCURRENCY_HINT } from '../../shared/workflow-scope.ts';
 import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
 import { fileURLToPath } from 'node:url';
 import { missingDshProvider, writeDshModelPatch } from './dsh-model.ts';
@@ -639,7 +639,7 @@ export const NATIVE_AGENT_TOOLS: ChatToolDefinition[] = [
           canvasId: { type: 'string' },
           nodeIds: { type: 'array', minItems: 1, items: { type: 'string' } },
           all: { type: 'boolean' },
-          concurrency: { type: 'number' },
+          concurrency: { type: 'integer', minimum: 1, maximum: MAX_WORKFLOW_CONCURRENCY, description: WORKFLOW_CONCURRENCY_HINT },
         },
       },
     },

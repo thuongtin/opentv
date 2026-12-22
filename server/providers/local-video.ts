@@ -2,7 +2,7 @@ import { probeH3cWeights, readH3Output, resolveH3cExecutable } from './h3-cli.ts
 import { checkLocalImageEndpoint, LocalImageError, localImageFetch } from './local-image.ts';
 import { localFailure, localFileFailure, localResponseError } from './local-diagnostics.ts';
 import { BRAND } from '../../shared/brand.ts';
-import { reserveH3 } from '../storage-maintenance.ts';
+import { reserveH3Run } from './local-engine-slots.ts';
 import { runCommand as execFileAsync, spawnManaged as spawn, stopChild } from '../child-processes.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
@@ -999,11 +999,11 @@ async function generateViaH3cCli(opts: LocalVideoGenerationOptions): Promise<Loc
 export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Promise<LocalGenerationResult> {
   const engine = detectLocalVideoEngine({ id: opts.providerId, baseUrl: opts.baseUrl, notes: opts.notes });
   if (engine === 'h3c') {
-    const release = await reserveH3('use');
+    const release = await reserveH3Run(opts.signal);
     return generateViaH3cCli(opts).finally(release);
   }
   if (engine === 'h3-ncnn') {
-    const release = await reserveH3('use');
+    const release = await reserveH3Run(opts.signal);
     return generateViaH3NcnnCli({ ...opts, resolveMedia: resolveInputMedia }).finally(release);
   }
   await opts.beforeDispatch?.();

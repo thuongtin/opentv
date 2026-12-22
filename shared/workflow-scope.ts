@@ -14,3 +14,5 @@ export function parseWorkflowScope(raw: { nodeIds?: unknown; all?: unknown }): W
   }
   throw new Error('Specify non-empty, unique nodeIds or all: true, never both.');
 }
+
+export { MAX_WORKFLOW_CONCURRENCY, WORKFLOW_CONCURRENCY_HINT } from './workflow-concurrency.ts';
