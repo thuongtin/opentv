@@ -437,4 +437,42 @@ without a key. Save the gateway token again with the API call in section 3, or
 restore the backup if nothing changed since (`cp -p
 ~/.opentv/config.json.bak-before-desktop ~/.opentv/config.json`, server stopped).
 
+## 8. Publish a fork release
+
+Fork releases live only on the fork's own GitHub page. Never push a tag or a
+release to `nexu-io/opentv`.
+
+- **Tag:** `v<upstream version>-vi.<n>`, for example `v0.1.9-vi.1`. `<n>` starts
+  at 1 for each upstream version and goes up when the fork ships again on the
+  same one. Upstream only uses `vX.Y.Z` and `vX.Y.Z-test.N`, so the names never
+  collide.
+- **App version:** stamp the plain upstream version (`v0.1.9`) as in section 7.
+  The `-vi.<n>` part exists only in the tag and the ZIP name.
+- **Workflows:** the jobs in `desktop-release.yml` and `release-sync.yml` check
+  the upstream repository ID and skip themselves on a fork. Build locally.
+
+Build, sign, notarize and staple as in section 7, from a commit whose tree is
+identical to the fork's `main`. Then package the stapled app:
+
+```sh
+TAG=v0.1.9-vi.1
+OUT=$(mktemp -d /tmp/opentv-release.XXXXXX)
+ZIP="OpenTV-${TAG#v}-mac-arm64.zip"
+ditto -c -k --keepParent desktop/release/mac-arm64/OpenTV.app "$OUT/$ZIP"
+(cd "$OUT" && shasum -a 256 "$ZIP" > SHA256SUMS.txt)
+```
+
+Before uploading, unpack the ZIP and `app.asar` and search them for API keys,
+tokens, cookies, `.env` files, `config.json`, home directory paths and a Sentry
+DSN. Your certificate name inside the code signatures is expected.
+
+```sh
+gh release create "$TAG" -R <you>/opentv --target "$(git rev-parse origin/main)" \
+  --title "..." --notes-file notes.md --latest "$OUT/$ZIP" "$OUT/SHA256SUMS.txt"
+```
+
+Finally download both files into a new directory and check them there:
+`shasum -a 256 -c SHA256SUMS.txt`, `ditto -x -k`, `codesign --verify --deep
+--strict`, `xcrun stapler validate` and `spctl -a -vv`.
+
 Vietnamese localization (default locale, i18n plugin, files to re-check after a merge): see [i18n-vi.md](i18n-vi.md).
