@@ -122,7 +122,7 @@ export const LINK_TEXT_MODELS = [
   },
 ];
 
-export async function createTv104Fixture(t: TestContext) {
+export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: string; ffmpeg?: string }) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-7191-'));
   const runtime = manageOpenDesignFixture(t, home);
   const amr = path.join(home, '.amr');
@@ -130,6 +130,7 @@ export async function createTv104Fixture(t: TestContext) {
   loadLocalEnvOnce(home);
 
   runtime.setEnvironment({
+    FFPROBE_PATH: binaries?.ffprobe, FFMPEG_PATH: binaries?.ffmpeg,
     HOME: home,
     USERPROFILE: home,
     AMR_HOME: amr,
@@ -202,6 +203,7 @@ export async function createTv104Fixture(t: TestContext) {
     videoContent?: Buffer;
     videoReads: string[];
     freeModels?: unknown[];
+    plusModels?: unknown[];
     estimates: Array<Record<string, unknown>>;
     estimateStatus: number;
     estimateRange?: boolean;
@@ -357,7 +359,7 @@ export async function createTv104Fixture(t: TestContext) {
       if (effectiveStatus !== 200) {
         return json({ error: 'media_catalog_unavailable' }, effectiveStatus);
       }
-      const models = wsHeader === 'ws_free' ? state.freeModels ?? FREE_MEDIA_MODELS : PLUS_MEDIA_MODELS;
+      const models = wsHeader === 'ws_free' ? state.freeModels ?? FREE_MEDIA_MODELS : state.plusModels ?? PLUS_MEDIA_MODELS;
       return json({ models });
     }
 

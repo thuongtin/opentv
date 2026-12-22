@@ -23,3 +23,10 @@
 /desktop/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
 /integrations/dsh/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
 /packages/opentv/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+
+# Agent hooks, rules and generated guidance.
+/.agents/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.claude/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.codex/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.gitattributes @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/CLAUDE.md @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting

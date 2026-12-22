@@ -33,8 +33,11 @@ test('interactive copy has complete en-US and vi-VN blocks without Han text', ()
 });
 
 test('video and DSH error copy carry vi-VN without Han text', () => {
-  for (const group of [...Object.values(videoErrorCopy), ...Object.values(dshTextErrors)] as Record<string, string>[]) {
-    assert.ok(group['vi-VN'] && !HAN.test(group['vi-VN']));
+  // Upstream nests some groups (video-error-copy.json `upscale`); every leaf block still needs vi-VN.
+  const blocks = (groups: object[]): Record<string, string>[] => groups.flatMap(group =>
+    Object.values(group).every(value => typeof value === 'string') ? [group as Record<string, string>] : blocks(Object.values(group)));
+  for (const group of blocks([...Object.values(videoErrorCopy), ...Object.values(dshTextErrors)])) {
+    assert.ok(group['vi-VN'] && !HAN.test(group['vi-VN']), JSON.stringify(group));
   }
   assert.match(videoDownloadFailureMessage('vi-VN'), /Video đã tạo xong/);
 });

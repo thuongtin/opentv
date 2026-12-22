@@ -1,8 +1,9 @@
+import { referenceProtocol } from '@shared/video-references';
 import { findDownstreamNodeIds, getDirectorBranches, getStaleNodeIds } from '@shared/canvas-graph';
 import { getTranslations } from '../i18n';
 import type { StoreApi } from 'zustand';
 import { isWorkflowSource } from '@shared/node-validation';
-import { mediaLimitMessage } from '@shared/media-limit';
+import { extractRequiredCredits, mediaLimitMessage } from '@shared/media-limit';
 import { isOpenDesignVideoDownloadError } from '@shared/video-download-error';
 import type { RunConfirmation } from '@shared/run-review';
 import type { CanvasDocument, CanvasNodeData, ModelDescriptor, WorkflowJob } from '@shared/types';
@@ -10,6 +11,7 @@ import type { ExpectedVideoSpecs, WorkflowScope } from '@shared/workflow-scope';
 import { api, ApiError, JobCancelledError } from '../api/client';
 import { selectTextModels } from '../platform/models';
 import { trackUiClick } from '../tracking/tracert';
+import { runInputTarget } from './runInputTarget';
 import type { WorkflowErrors } from './runPreflight';
 import { canvasKey, linkBilling, type AppState } from './useAppStore';
 import { formatUserError } from '../utils/errorDisplay';
@@ -53,7 +55,7 @@ export async function runNode(
   const currentCanvas = canvases[canvasKey(activeProjectId, activeCanvasId)];
   const {
     applyNodeOverrides, validateCanvasNodeInputs, needsProviderSetupForNode, setupProvider, reviewRow, reviewBeforeRun,
-    confirmVideoSettings, evaluateNodesForRun,
+    confirmLipSync, confirmImageMasks, confirmVideoSettings, evaluateNodesForRun,
     classifyNodeError, unchangedOutput, videoOrderChecks,
   } = await import('./runPreflight');
   const { handlePendingVideo, regenerationWarning, confirmVideoRegeneration, confirmNewOrder } = videoOrderChecks(store, refreshRemoteCanvas);
@@ -77,7 +79,10 @@ export async function runNode(
     lastOrder.status === 'pending' && !lastOrder.supersededBy);
   // Without that choice the server only checks an unconfirmed order and places nothing.
   const checkOnly = changed && lastOrder?.status === 'pending' && !supersede;
-  if (lastOrder?.waitTimedOut && !changed && (lastOrder.status === 'pending' || lastOrder.status === 'succeeded')) {
+  const protocol = lastOrder?.compatible?.protocol;
+  if (lastOrder && !changed && (lastOrder.waitTimedOut || protocol?.endsWith('-upscale') ||
+      protocol === 'sync-lipsync' || referenceProtocol(protocol)) &&
+      (lastOrder.status === 'pending' || lastOrder.status === 'succeeded')) {
     return get().recoverVideoOrder(lastOrder.id);
   }
 
@@ -86,7 +91,7 @@ export async function runNode(
   const activeEntities = get().getActiveProject()?.entities;
   const mediaHealth = get().canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)];
   const needsReview = Boolean(currentCanvas && targetNode && !Object.keys(overrides ?? {}).length &&
-    reviewRow(currentCanvas, targetNode, models, new Set([nodeId])).state === 'blocked');
+    reviewRow(currentCanvas, targetNode, models, new Set([nodeId]), activeProject?.aspectRatio).state !== 'run');
   if (targetNode) {
     const validationIssue = validateCanvasNodeInputs(currentCanvas, targetNode, {
       overrides,
@@ -96,11 +101,16 @@ export async function runNode(
       mediaHealth,
     });
     if (validationIssue && !(needsReview && validationIssue.code === 'image_reference_model_conflict')) {
+      if (!stillOnCanvas(currentCanvas)) return;
       trackUiClick('canvas_run', 'run_blocked', {
         option_value: validationIssue.code || 'validation',
         trigger: 'run_node',
         work_id: activeProjectId,
       });
+      const canvas = get().getActiveCanvas();
+      if (canvas && runInputTarget(validationIssue.code)) {
+        set({ focusNodeId: nodeId, runInputFocus: { canvas, nodeId, code: validationIssue.code } });
+      }
       get().pushToast(validationIssue.message, 'warning');
       return;
     }
@@ -163,7 +173,7 @@ export async function runNode(
     }
     if (availability.videoSpec) {
       expectedVideoSpecs[nodeId] = availability.videoSpec;
-      if (!needsReview && !await confirmVideoSettings([requestedNode], expectedVideoSpecs, locale === 'zh-CN', get().requestConfirmation)) return;
+      if (!needsReview && !await confirmVideoSettings([requestedNode], expectedVideoSpecs, locale === 'zh-CN', get().requestConfirmation, { models, providers })) return;
     }
   }
 
@@ -183,6 +193,8 @@ export async function runNode(
         { reviewRun: api.reviewRun, store, signal, stillOnCanvas, regenerationWarning },
         expectedVideoSpecs, currentCanvas, { nodeIds: [nodeId] }, revision) : undefined;
   if (needsReview && !confirmation) return;
+  if (!checkOnly && requestedNode && !await confirmLipSync(get(), [requestedNode], expectedVideoSpecs)) return;
+  if (requestedNode?.data.imageMask && !await confirmImageMasks(get(), currentCanvas, [requestedNode])) return;
   const confirmations: [RunConfirmation?, string?] = confirmation ? [confirmation] : [];
   if (supersede) {
     // Ask only once the new request passed every check. The order may settle meanwhile.
@@ -320,7 +332,9 @@ export async function runNode(
     }
     if (canUpdate) {
       const rawErrorMessage = err instanceof Error ? err.message : '';
-      const errorMessage = isOpenDesignVideoDownloadError(rawErrorMessage) ? rawErrorMessage : msg;
+      const required = errorCode === 'insufficient_balance' && extractRequiredCredits(rawErrorMessage);
+      const errorMessage = isOpenDesignVideoDownloadError(rawErrorMessage) ? rawErrorMessage
+        : required ? `${msg} (Required credits: ${required})` : msg;
       get().updateNode(nodeId, { status: 'error', errorMessage, errorCode }, false);
     }
     if (errorCode === 'auth_expired' && get().accountStatus?.signedIn) {
@@ -354,7 +368,7 @@ export async function runWorkflow(
   const canvas = get().getActiveCanvas();
   const {
     parseWorkflowScope, workflowInputIssues, showWorkflowErrors, needsProviderSetupForWorkflow, setupProvider, reviewRow, reviewBeforeRun,
-    confirmVideoSettings, evaluateNodesForRun,
+    confirmLipSync, confirmImageMasks, confirmVideoSettings, evaluateNodesForRun,
     classifyNodeError, unchangedOutput, videoOrderChecks,
   } = await import('./runPreflight');
   const { handlePendingVideo, regenerationWarning, confirmVideoRegeneration } = videoOrderChecks(store, refreshRemoteCanvas);
@@ -372,7 +386,7 @@ export async function runWorkflow(
   const mediaHealth = get().canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)];
   const requestedIds = new Set(nodeIds ?? activeNodes.map(n => n.id));
   const needsReview = canvas && activeNodes.some(n =>
-    requestedIds.has(n.id) && reviewRow(canvas, n, models, requestedIds).state === 'blocked');
+    requestedIds.has(n.id) && reviewRow(canvas, n, models, requestedIds, get().getActiveProject()?.aspectRatio).state !== 'run');
   const issues: WorkflowErrors['issues'] = [];
   const reportBlockedWorkflow = (reason: string) => {
     trackUiClick('canvas_run', 'run_blocked', {
@@ -424,7 +438,7 @@ export async function runWorkflow(
     }
     if (issues.length) return reportBlockedWorkflow('model_unavailable');
   }
-  if (!stillOnCanvas(canvas) || (!needsReview && !await confirmVideoSettings(targetNodes, expectedVideoSpecs, locale === 'zh-CN', get().requestConfirmation))) return;
+  if (!stillOnCanvas(canvas) || (!needsReview && !await confirmVideoSettings(targetNodes, expectedVideoSpecs, locale === 'zh-CN', get().requestConfirmation, { models, providers }))) return;
   const revision = await prepareCanvas(activeProjectId, activeCanvasId, 'run');
   if (!revision || (!needsReview && !await confirmVideoRegeneration(activeCanvasId, targetNodes))) return;
   if (!stillOnCanvas(canvas)) return;
@@ -433,6 +447,9 @@ export async function runWorkflow(
         { reviewRun: api.reviewRun, store, signal, stillOnCanvas, regenerationWarning },
         expectedVideoSpecs, canvas, scope, revision) : undefined;
   if (needsReview && !confirmation) return;
+  if (!await confirmLipSync(get(), targetNodes, expectedVideoSpecs) || !stillOnCanvas(canvas)) return;
+  if (targetNodes.some(n => n.data.imageMask) &&
+      (!await confirmImageMasks(get(), canvas, targetNodes, true) || !stillOnCanvas(canvas))) return;
   const onTarget = () => get().activeProjectId === activeProjectId && get().activeCanvasId === activeCanvasId;
   const targetKey = canvasKey(activeProjectId, activeCanvasId);
   const clearedErrorSnapshots = new Map<
@@ -489,6 +506,7 @@ export async function runWorkflow(
       }
     }
   }
+  const clearedCanvas = get().canvases[targetKey];
   const rollbackClearedErrors = () => {
     if (clearedErrorSnapshots.size === 0 || !onTarget() || hasUnsavedChanges(targetKey)) return;
     set((state) => {
@@ -576,6 +594,9 @@ export async function runWorkflow(
       refreshRemoteCanvas(activeProjectId, activeCanvasId, true);
       get().pushToast(msg, 'warning');
       return;
+    }
+    if (typeof detail?.code === 'string' && detail.code.startsWith('local_image_') && get().canvases[targetKey] === clearedCanvas) {
+      rollbackClearedErrors();
     }
     if (detail?.code === 'node_validation_error') {
       rollbackClearedErrors();

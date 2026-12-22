@@ -125,7 +125,7 @@ export default defineConfig({
           ) {
             return 'canvas-core';
           }
-          if (normalized.startsWith(apiDir)) {
+          if (normalized.startsWith(apiDir) && normalized !== apiDir + 'homePlacements.ts') {
             return 'opentv-api';
           }
           if (!normalized.includes('/node_modules/')) {

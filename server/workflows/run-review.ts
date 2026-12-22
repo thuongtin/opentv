@@ -1,7 +1,12 @@
+import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
+import { referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
+import { referenceProtocol, unsupportedReferenceOptions, type ReferenceReview } from '../../shared/video-references.ts';
+import type { ProviderService } from '../providers/store.ts';
+import type { UpscaleReview } from '../../shared/runway.ts';
 import { localizeTemplateInputs } from './template-inputs.ts';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { isWorkflowSource, collectConsumedNodeMediaRefs, NodeValidationError, applyNodeOverrides, validateCanvasWorkflowInputs } from '../../shared/node-validation.ts';
+import { resolveCanvasVideoMode, validationMessage, canvasMediaInputs, getOrderedIncomingEntries, isWorkflowSource, collectConsumedNodeMediaRefs, NodeValidationError, applyNodeOverrides, validateCanvasWorkflowInputs } from '../../shared/node-validation.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, ModelDescriptor, ProjectMetadata } from '../../shared/types.ts';
 import { reviewModel, reviewRow, type RunChoice, type RunConfirmation, type RunReview } from '../../shared/run-review.ts';
 import type { VideoSpec, WorkflowScope } from '../../shared/workflow-scope.ts';
@@ -21,7 +26,8 @@ async function fileDigest(store: ProjectStore, projectId: string, relativePath: 
 // Exclude execution state and the available versions. Editing the request, its incoming
 // connections or the selected upstream take must invalidate the previous result.
 export async function captureRunInputs(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode,
-  canAccessProject: ProjectAccess | undefined, plannedUpstreamNodeIds?: ReadonlySet<string>) {
+  canAccessProject: ProjectAccess | undefined, plannedUpstreamNodeIds?: ReadonlySet<string>,
+  model?: ModelDescriptor) {
   const { status, stale, staleSince, staleReason, errorMessage, errorCode, takeHistory, activeTakeIndex,
     lastJobId, lastCostUsd, lastDurationMs, outputAssets, outputText, ...inputs } = node.data;
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
@@ -30,7 +36,7 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   });
   canvas = await localizeTemplateInputs(store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject);
   const files: string[] = [];
-  for (const ref of collectConsumedNodeMediaRefs(canvas, node, { entities: project.entities, plannedUpstreamNodeIds })) {
+  for (const ref of collectConsumedNodeMediaRefs(canvas, node, { entities: project.entities, plannedUpstreamNodeIds, model })) {
     try {
       files.push(await fileDigest(store, ref.sourceProjectId || project.id, ref.relativePath, canAccessProject));
     } catch {
@@ -68,7 +74,7 @@ export async function takeFingerprints(store: ProjectStore, projectId: string, i
 }
 
 export async function reviewRun(store: ProjectStore, projectId: string, canvasId: string, scope: WorkflowScope,
-  revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess): Promise<RunReview> {
+  revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService): Promise<RunReview> {
   const project = await store.getProject(projectId);
   const canvas = await store.getCanvas(projectId, canvasId);
   if (!revision || revision !== canvas.revision) throw new CanvasRevisionConflictError(revision, canvas.revision ?? '');
@@ -77,23 +83,28 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
   if (!selected.length || targets.size !== selected.length) throw new NodeValidationError('Check the selected nodes again.');
   const nodes = selected.filter(n => !isWorkflowSource(canvas, n));
   const scheduled = new Set(nodes.map(node => node.id));
-  const rows = nodes.map(node => reviewRow(canvas, node, models, scheduled));
+  const rows = nodes.map(node => reviewRow(canvas, node, models, scheduled, project.aspectRatio));
   const verified = new Map<string, string>();
   for (const [i, node] of nodes.entries()) {
     const takes = node.data.takeHistory ?? [];
     const take = takes[node.data.activeTakeIndex ?? takes.length - 1];
     const assets = node.data.outputAssets;
-    if (rows[i].state !== 'run' || node.data.stale || node.data.status !== 'completed' ||
+    // An unchanged external URL can serve different media without changing the input fingerprint.
+    if (node.data.referenceLinks?.length && referenceProtocol(reviewModel(node, models)?.compatible?.protocol)) continue;
+    const canReuseUpscale = rows[i].state === 'confirm' && ('all' in scope || targets.size > 1);
+    if ((rows[i].state !== 'run' && !canReuseUpscale) || node.data.stale || node.data.status !== 'completed' ||
         !take?.inputFingerprint || !assets?.length || !['image', 'video'].includes(node.type) ||
         take.modelId !== node.data.model || (node.data.providerId && take.providerId !== node.data.providerId)) continue;
     try {
-      const input = fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject));
+      const input = fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject,
+        undefined, reviewModel(node, models)));
       if (take.inputFingerprint !== (await takeFingerprints(store, projectId, input, assets, canAccessProject)).inputFingerprint) continue;
       for (const ref of assets) {
         if (ref.kind !== 'image' && ref.kind !== 'video') throw new Error('Unexpected take output');
         const absPath = await resolveInputAsset(store, ref.sourceProjectId || projectId, ref.relativePath, canAccessProject);
         await assertValidMediaInputs([{ kind: ref.kind, absPath }]);
       }
+      if (canReuseUpscale) rows[i].reusedUpscale = true;
       rows[i].state = 'reuse';
       verified.set(node.id, input);
     } catch {
@@ -102,11 +113,13 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
   }
   const byId = new Map(rows.map(row => [row.id, row]));
   const pending = rows.filter(row => row.state !== 'reuse');
+  const dependencies = withReferenceDependencies(canvas, project.entities);
   for (const row of pending) {
-    for (const edge of canvas.edges) {
+    for (const edge of dependencies.edges) {
       const downstream = edge.source === row.id && byId.get(edge.target);
       if (downstream && downstream.state === 'reuse') {
-        downstream.state = 'run';
+        downstream.state = downstream.reusedUpscale ? 'confirm' : 'run';
+        delete downstream.reusedUpscale;
         verified.delete(downstream.id);
         pending.push(downstream);
       }
@@ -117,7 +130,52 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
   const inputs = [];
   for (const [i, node] of nodes.entries()) {
     const model = reviewModel(node, models);
-    const input = verified.get(node.id) ?? fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject, planned));
+    const reference = model && referenceProtocol(model.compatible?.protocol);
+    if (reference && resolveCanvasVideoMode(canvas, node) !== 'reference-to-video') {
+      throw new NodeValidationError(validationMessage('video_ref_role', 'en-US'), 'video_ref_role');
+    }
+    if (reference && unsupportedReferenceOptions(node.data)) {
+      throw new NodeValidationError(validationMessage('video_ref_unsupported', 'en-US'), 'video_ref_unsupported');
+    }
+    if (reference && rows[i].state !== 'reuse' && !rows[i].aspectRatios) {
+      const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
+      const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
+      const { images, videos, audio, batched } = referencePlan(local, node, planned, project.entities, refs);
+      if (batched) throw new NodeValidationError('Review one output per reference node.', 'video_ref_unsupported');
+      const provider = (await providers.listProviders()).find(p => p.id === model.providerId);
+      const key = provider && await providers.getAgentProviderApiKey(provider);
+      if (!provider || !key) throw new NodeValidationError('Review one reference video and its provider.');
+      const { referenceReview } = await import('../providers/reference-inputs.ts');
+      rows[i].references = referenceReview(model, { ...provider, apiKey: key }, images, {
+        videos, audio, links: node.data.referenceLinks ?? [],
+      });
+    } else if (rows[i].state === 'confirm' && node.type === 'video') {
+      const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
+      const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
+      // The consumed list may contain just the first video even with multiple connected inputs.
+      const expected = node.data.model === fluxVideo ? 0 : 1;
+      const media = canvasMediaInputs(node, getOrderedIncomingEntries(local, node.id), planned);
+      if (canvas.edges.some(edge => edge.target === node.id && planned.has(edge.source)) ||
+          refs.length !== expected || refs.some(ref => ref.kind !== 'video') ||
+          (media.directVideoCount !== expected || media.directAudioCount || media.imageEntries.length)) {
+        throw new NodeValidationError('Prepare one source video before upscaling.');
+      }
+      const source = refs.length ? await resolveInputAsset(store, refs[0].sourceProjectId || projectId,
+        refs[0].relativePath, canAccessProject) : node.data.videoUpscaleUrl;
+      rows[i].videoUpscale = await providers.reviewVideoUpscale(node.data, model, source);
+    } else if (rows[i].state === 'confirm') {
+      const { model, providerId, outscale, batchCount, mode, resolution } = node.data;
+      const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
+      const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
+      if (refs.length !== 1 || mode !== 'upscale' || resolution !== undefined || (batchCount ?? 1) !== 1 ||
+          canvas.edges.some(edge => edge.target === node.id && planned.has(edge.source))) {
+        throw new NodeValidationError('Prepare one source image before upscaling.');
+      }
+      const file = await resolveInputAsset(store, refs[0].sourceProjectId || projectId, refs[0].relativePath, canAccessProject);
+      rows[i].upscale = await providers.reviewRunway([projectId, canvasId, node.id], file, model, providerId, outscale);
+    }
+    const input = verified.get(node.id) ?? fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject,
+      planned, model));
     const alternatives = rows[i].choices.flatMap(choice => choice.model
       ? models.filter(m => m.id === choice.model && m.providerId === model?.providerId)
         .map(m => [m.id, m.supportedModes, m.capabilities])
@@ -133,19 +191,28 @@ export function confirmRun(review: RunReview, confirmation: RunConfirmation, can
   const invalid = () => new NodeValidationError('画布、输入或可用规格已变化，请重新检查。 Recheck the canvas, inputs and available settings.');
   if (!confirmation || review.signature !== confirmation.signature || !confirmation.selections ||
       typeof confirmation.selections !== 'object' || Array.isArray(confirmation.selections)) throw invalid();
+  const referenceReviews = new Map<string, ReferenceReview>();
+  const upscales = new Map<string, UpscaleReview | VideoUpscaleReview>();
   const overrides = new Map<string, RunChoice>();
   const nodeIds: string[] = [];
   for (const row of review.rows) {
     if (row.state === 'reuse') continue;
     nodeIds.push(row.id);
+    if (row.videoUpscale) upscales.set(row.id, row.videoUpscale);
+    if (row.references) referenceReviews.set(row.id, row.references);
+    if (row.upscale) {
+      const retry = confirmation.retries?.[row.id];
+      if ((retry !== undefined || !row.upscale.resume) && retry !== row.upscale.retry) throw invalid();
+      upscales.set(row.id, { ...row.upscale, confirmedRetry: retry });
+    }
     if (row.state !== 'blocked') continue;
     const index = confirmation.selections[row.id];
     if (!Object.hasOwn(confirmation.selections, row.id) || !Number.isInteger(index) || !row.choices[index]) throw invalid();
     overrides.set(row.id, row.choices[index]);
   }
-  if (!nodeIds.length || !overrides.size || Object.keys(confirmation.selections).length !== overrides.size) throw invalid();
+  if (!nodeIds.length || (!referenceReviews.size && !upscales.size && !overrides.size && !review.rows.some(row => row.reusedUpscale)) || Object.keys(confirmation.selections).length !== overrides.size) throw invalid();
   const snapshot = { ...canvas, nodes: canvas.nodes.map(n => applyNodeOverrides(n, { ...overrides.get(n.id) })) };
   const issue = validateCanvasWorkflowInputs(snapshot, nodeIds, 'zh-CN', project.entities, models);
   if (issue) throw new NodeValidationError(issue.message, issue.code);
-  return { nodeIds, overrides, snapshot };
+  return { nodeIds, overrides, snapshot, upscales, referenceReviews };
 }

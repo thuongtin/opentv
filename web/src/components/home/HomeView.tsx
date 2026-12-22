@@ -1,4 +1,4 @@
-import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiArrowUpLine from 'open-design-ui/icons/arrow-up-line';
 import RiAtLine from 'open-design-ui/icons/at-line';
@@ -7,21 +7,16 @@ import RiBrainLine from 'open-design-ui/icons/brain-line';
 import RiCloseLine from 'open-design-ui/icons/close-line';
 import RiCompass3Line from 'open-design-ui/icons/compass-3-line';
 import RiEqualizerLine from 'open-design-ui/icons/equalizer-line';
-import RiFileZipLine from 'open-design-ui/icons/file-zip-line';
 import RiFilmLine from 'open-design-ui/icons/film-line';
-import RiFolderAddLine from 'open-design-ui/icons/folder-add-line';
 import RiFolderFill from 'open-design-ui/icons/folder-fill';
 import RiFolderOpenLine from 'open-design-ui/icons/folder-open-line';
 import RiFolderUploadLine from 'open-design-ui/icons/folder-upload-line';
 import RiMagicLine from 'open-design-ui/icons/magic-line';
 import RiShieldCheckLine from 'open-design-ui/icons/shield-check-line';
 import RiSlashCommands2 from 'open-design-ui/icons/slash-commands-2';
-import RiStackLine from 'open-design-ui/icons/stack-line';
 import RiUpload2Line from 'open-design-ui/icons/upload-2-line';
 import { Button } from 'open-design-ui/button';
-import { PortalContainer } from '../../productRoot';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from 'open-design-ui/dropdown';
 import { useNavigate } from 'react-router';
 import type { AgentPermissionMode } from '@shared/agent-types';
 import { getAgentModelItems } from '@shared/agent-utils';
@@ -59,6 +54,7 @@ import {
   getFileVisualKind,
 } from '../../utils/composerFiles';
 import { FeaturedTemplateWall } from './FeaturedTemplateWall';
+import { HomeImportMenu } from './HomeImportMenu';
 import { HomeExamples } from './HomeExamples';
 import { HomeSeedanceBanner } from './HomeSeedanceBanner';
 import { RecentProjects } from './RecentProjects';
@@ -90,7 +86,6 @@ export function HomeView() {
   const createProject = useAppStore((s) => s.createProject);
   const importing = useAppStore(s => s.jobs.find(j => j.kind === 'import' && !j.finishedAt));
   const importProjectZip = useAppStore((s) => s.importProjectZip);
-  const openModal = useAppStore((s) => s.openModal);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const discoveredAgents = allLocalAgents.length > 0 ? allLocalAgents : localAgents;
@@ -978,7 +973,7 @@ export function HomeView() {
                   void handleComposerLaunch();
                 }
               }}
-              data-testid="home-composer-input"
+              data-testid="home-composer-input" data-draft-ready={Boolean(storageKey)}
             />
             <div className="otv-composer-controls">
               <div
@@ -986,81 +981,9 @@ export function HomeView() {
                 role="group"
                 aria-label={t.home.creationSettings}
               >
-                <Dropdown
-                  onOpenChange={(open) => {
-                    if (open) trackUiClick('home_composer', 'open_import_menu');
-                  }}
-                >
-                  <DropdownTrigger
-                    render={
-                      <IconButton
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="rounded-full"
-                        disabled={busy}
-                        title={t.home.importLocalTitle}
-                        aria-label={t.home.importLocalTitle}
-                        data-testid="home-import-menu"
-                        icon={<RiAddLine size={20} aria-hidden="true" />}
-                      />
-                    }
-                  />
-                  <DropdownContent container={use(PortalContainer)} placement="bottom-start" positionerClassName="otv-od-positioner">
-                    <DropdownItem
-                      data-testid="home-attach-files"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'attach_files', { trigger: 'composer_menu' });
-                        attachFilesInputRef.current?.click();
-                      }}
-                    >
-                      <RiAttachment2 size={15} aria-hidden="true" />
-                      {t.home.attachFilesMenuItem}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="home-attach-folder"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'attach_folder', { trigger: 'composer_menu' });
-                        attachFolderInputRef.current?.click();
-                      }}
-                    >
-                      <RiFolderUploadLine size={15} aria-hidden="true" />
-                      {t.home.attachFolderMenuItem}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="home-import-files"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'import_files_to_canvas', {
-                          trigger: 'composer_menu',
-                        });
-                        filesInputRef.current?.click();
-                      }}
-                    >
-                      <RiStackLine size={15} aria-hidden="true" />
-                      {t.home.importFilesMenuItem}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="link-folder-btn"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'link_folder');
-                        openModal('link-folder');
-                      }}
-                    >
-                      <RiFolderAddLine size={15} aria-hidden="true" />
-                      {t.home.linkFolder}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="home-import-zip"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'import_zip');
-                        zipInputRef.current?.click();
-                      }}
-                    >
-                      <RiFileZipLine size={15} aria-hidden="true" />
-                      {t.home.importZip}
-                    </DropdownItem>
-                  </DropdownContent>
-                </Dropdown>
+                <HomeImportMenu key={scope} busy={busy} filesInputRef={filesInputRef} zipInputRef={zipInputRef}
+                  attachFilesInputRef={attachFilesInputRef} attachFolderInputRef={attachFolderInputRef}
+                  onInsert={text => setPrompt(previous => previous ? previous + '\n' + text : text)} />
                 <input
                   ref={attachFilesInputRef}
                   type="file"

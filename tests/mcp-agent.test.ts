@@ -609,8 +609,8 @@ exec sleep 30
         assert.equal(sync.status, 200);
         assert.equal((await sync.json() as { job: WorkflowJob }).job.status, 'completed');
       }
-      assert.deepEqual(await poll(url, await submit(canvasPath + '/stitch'), 'error'), { exportOptions: {} });
-
+      const stitchFailure = await poll(url, await submit(canvasPath + '/stitch'), 'error');
+      assert.deepEqual(stitchFailure, { exportOptions: {}, status: 400, code: 'node_validation_error', reason: 'editor_missing_media' });
       for (const [operation, payload] of [
         ['build', { code: 'box()' }],
         ['render', { glbRelativePath: 'assets/3d/missing.glb' }],

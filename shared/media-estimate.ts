@@ -9,6 +9,7 @@ import {
 import { confirmedWaiver } from './tv-membership.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, ModelDescriptor } from './types.ts';
 
+export const CREDITS_PER_USD = 10_000;
 export const MAX_ESTIMATE_INPUT_IMAGES = 32;
 export const MAX_ESTIMATE_INPUT_VIDEO_SECONDS = 3600;
 
@@ -29,6 +30,7 @@ export type MediaEstimateRequest = z.infer<typeof mediaEstimateRequestSchema>;
 
 const paidQuoteSchema = z.object({
   exact: z.boolean(),
+  waiver_applied: z.boolean().optional(),
   credits: z.number().int().positive().safe(),
   range: z.literal(false).optional(),
   workspace_id: quoteId.optional(),
@@ -43,7 +45,7 @@ export function confirmedPaidQuote(
   now: number,
   creditsPerUsd: number,
   requireExact = false,
-): number | { costUsd: number; expiresAt: string } | undefined {
+): number | { costUsd: number; expiresAt: string; confirmedCredits?: number } | undefined {
   const parsed = paidQuoteSchema.safeParse(raw);
   if (!parsed.success) return;
   const q = parsed.data;
@@ -53,7 +55,9 @@ export function confirmedPaidQuote(
   const costUsd = q.credits / creditsPerUsd;
   if (q.quote_expires_at === undefined) return costUsd;
   if (Date.parse(q.quote_expires_at) <= now) return;
-  return { costUsd, expiresAt: q.quote_expires_at };
+  // Only an identified, exact paid quote can explain a rejection. The dock also accepts estimates.
+  const confirmed = q.exact && q.workspace_id === workspaceId && q.model === model && q.waiver_applied === false;
+  return { costUsd, expiresAt: q.quote_expires_at, ...(confirmed ? { confirmedCredits: q.credits } : {}) };
 }
 
 export function confirmedMediaQuote(

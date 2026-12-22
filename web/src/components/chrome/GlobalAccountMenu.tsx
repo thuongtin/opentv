@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { use, useState } from 'react';
 import RiBuilding2Line from 'open-design-ui/icons/building-2-line';
 import RiLoginBoxLine from 'open-design-ui/icons/login-box-line';
@@ -128,11 +129,12 @@ export function GlobalAccountMenu() {
       </Button>}
 
       {!accountStatus?.signedIn && (
-        <Button
+        <LoginButton
           type="button"
           variant="secondary"
           size="xs"
           className="otv-row1-signin-btn"
+          labelClassName="otv-row1-btn-label"
           icon={<RiLoginBoxLine size={12} aria-hidden="true" />}
           disabled={!accountAction}
           title={accountAction ? t.workspace.signInShort : t.app.hostSignInUnavailable}
@@ -140,8 +142,8 @@ export function GlobalAccountMenu() {
           data-testid="canvas-header-signin-btn"
           onClick={() => void loginOpenDesign({ hookId: 'canvas_avatar_signin' })}
         >
-          <span className="otv-row1-btn-label">{t.workspace.signInShort}</span>
-        </Button>
+          {t.workspace.signInShort}
+        </LoginButton>
       )}
 
       <Popover
@@ -394,7 +396,7 @@ export function GlobalAccountMenu() {
                   <span>{t.app.signOut}</span>
                 </Button>
               ) : (
-                <Button
+                <LoginButton
                   type="button"
                   variant="plain"
                   data-testid="canvas-menu-signin-btn"
@@ -406,7 +408,7 @@ export function GlobalAccountMenu() {
                 >
                   <RiLoginBoxLine size={14} aria-hidden="true" />
                   <span>{t.app.signIn}</span>
-                </Button>
+                </LoginButton>
               ))}
           </div>
         </PopoverContent>

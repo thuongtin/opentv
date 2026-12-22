@@ -2,8 +2,8 @@ import { dshDiagnostics } from './agents/dsh-errors.ts';
 import { localDiagnostics } from './providers/local-diagnostics.ts';
 import type { TrackingIdentity, SaveInstallationAttributionOptions, RequestTrackingContext, BrowserRuntimeConfigOptions, OpenTvTrackerOptions } from './tracking-inputs.ts';
 export type { TrackingIdentity, SaveInstallationAttributionOptions, RequestTrackingContext, BrowserRuntimeConfigOptions, OpenTvTrackerOptions } from './tracking-inputs.ts';
-import { mcpMutationProperties } from './tracking-inputs.ts';
-import type { TurnFinished, ToolCallFinished, GenerationFinished, ExportFinished, WorkCreated, WorkflowRunFinished } from './tracking-inputs.ts';
+import { scultaFailure, workflowFailure } from './failure-diagnostics.ts';
+import { mcpMutationProperties, type TurnFinished, type ToolCallFinished, type GenerationFinished, type ExportFinished, type WorkCreated, type WorkflowRunFinished } from './tracking-inputs.ts';
 import { preferenceVersion, readTelemetryPreferenceFileSync } from './tracking-preference.ts';
 import { telemetryConsent } from '../shared/telemetry-consent.ts';
 import { AUTH_STAGES, LOGIN_ERRORS, safeLoginDiagnostics, type LoginDiagnostics, type AuthStage, type LoginError } from '../shared/account-login.ts';
@@ -759,7 +759,7 @@ export class OpenTvTracker extends OpenTvTrackingClient {
         task_id_source: input.taskId ? 'platform' : 'local',
         http_status: input.httpStatus,
         ...(input.billingRoute === 'local' ? localDiagnostics(input.localEngine, input.error, input.outcome === 'failure') : {}),
-        requeue_429_count: input.requeues,
+        ...scultaFailure(input), requeue_429_count: input.requeues,
         t1_ms: input.stages[0], t2_ms: input.stages[1], t3_ms: input.stages[2],
         t4_ms: input.stages[3], t5_ms: input.stages[4],
         ...(workId ? { work_id: workId } : {}),
@@ -798,7 +798,7 @@ export class OpenTvTracker extends OpenTvTrackingClient {
         ...(input.chatId ? { chat_id: input.chatId } : {}),
         ...(input.turnId ? { turn_id: input.turnId } : {}),
         caller: input.caller ?? 'ui',
-        total_nodes: Math.max(0, Math.round(input.totalNodes)),
+        ...workflowFailure(input), total_nodes: Math.max(0, Math.round(input.totalNodes)),
         ...(input.executedNodes !== undefined
           ? { executed_nodes: Math.max(0, Math.round(input.executedNodes)) }
           : {}),

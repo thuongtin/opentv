@@ -30,16 +30,16 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, body, crc]);
 }
 
-/** Generate a real, FFmpeg/browser-decodable 1x1 RGB PNG whose bytes vary by RGB color. */
-export function makeValidPng(r = 255, g = 0, b = 0): Buffer {
+/** Generate a real, FFmpeg/browser-decodable RGB PNG whose bytes vary by RGB color. */
+export function makeValidPng(r = 255, g = 0, b = 0, width = 1, height = 1): Buffer {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(1, 0);
-  ihdr.writeUInt32BE(1, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bit depth
   ihdr[9] = 2; // RGB
-  const rawScanline = Buffer.from([0, r & 0xff, g & 0xff, b & 0xff]);
-  const idat = deflateSync(rawScanline);
+  const row = Buffer.concat([Buffer.of(0), Buffer.alloc(width * 3, Buffer.of(r, g, b))]);
+  const idat = deflateSync(Buffer.alloc(row.length * height, row));
   return Buffer.concat([
     sig,
     pngChunk('IHDR', ihdr),

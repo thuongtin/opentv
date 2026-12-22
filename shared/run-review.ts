@@ -1,6 +1,11 @@
+import { videoUpscaleProtocol, type VideoUpscaleReview } from './video-upscale.ts';
+import { referenceProtocol, type ReferenceReview } from './video-references.ts';
+import { unsupportedRunwayRatio } from './compatible-provider.ts';
+import { compatibleVideoModel } from './media-model.ts';
+import { usesRunway, type UpscaleReview } from './runway.ts';
 import { getAllowedDurations, getAllowedResolutions, isModelAvailable } from './model-capabilities.ts';
 import { findCuratedModel } from './model-presets.ts';
-import { validateCanvasNodeInputs } from './node-validation.ts';
+import { isCompatibleVideoEdit, validateCanvasNodeInputs } from './node-validation.ts';
 import type { CanvasDocument, CanvasNode, ModelDescriptor } from './types.ts';
 
 export interface RunChoice {
@@ -12,9 +17,14 @@ export interface RunChoice {
 export interface RunRow {
   id: string;
   label: string;
-  state: 'reuse' | 'run' | 'blocked';
+  state: 'reuse' | 'run' | 'blocked' | 'confirm';
+  upscale?: UpscaleReview;
+  videoUpscale?: VideoUpscaleReview;
+  references?: ReferenceReview;
+  reusedUpscale?: true;
   reason?: 'spec' | 'reference';
   current?: string;
+  aspectRatios?: string[];
   choices: RunChoice[];
 }
 export interface RunReview {
@@ -25,10 +35,15 @@ export interface RunConfirmation {
   signature: string;
   // The client can only choose indices from the server's current list.
   selections: Record<string, number>;
+  retries?: Record<string, string>;
 }
 
 export function reviewModel(node: CanvasNode, models: readonly ModelDescriptor[]) {
   const id = node.data.model;
+  if (node.type === 'video') {
+    const video = compatibleVideoModel(models, id, node.data.providerId);
+    if (video?.compatible?.protocol === 'runway-video' || referenceProtocol(video?.compatible?.protocol) || isCompatibleVideoEdit(node.data, video)) return video;
+  }
   if (!id) return;
   const preset = findCuratedModel(id);
   const matches = (m: ModelDescriptor) => m.modality === node.type &&
@@ -39,10 +54,10 @@ export function reviewModel(node: CanvasNode, models: readonly ModelDescriptor[]
 
 export function videoChoices(data: CanvasNode['data'], model?: ModelDescriptor): RunChoice[] {
   const caps = model?.capabilities;
-  if (!caps || data.mode === 'upscale') return [];
+  if (!caps || data.mode === 'upscale' || isCompatibleVideoEdit(data, model)) return [];
   const { durationSec, resolution } = data;
   const durations = caps.durations?.length ? getAllowedDurations(model) : [];
-  const resolutions = caps.resolutions?.length ? getAllowedResolutions('video', model) : [];
+  const resolutions = caps.resolutions?.length ? getAllowedResolutions('video', model, data.aspectRatio) : [];
   const badTime = durationSec !== undefined && durations.length > 0 && !durations.includes(durationSec);
   const badSize = resolution && resolutions.length && !resolutions.some(r => r.toLowerCase() === resolution.toLowerCase());
   if (!badTime && !badSize) return [];
@@ -53,9 +68,15 @@ export function videoChoices(data: CanvasNode['data'], model?: ModelDescriptor):
     })));
 }
 
-export function reviewRow(canvas: CanvasDocument, node: CanvasNode, models: readonly ModelDescriptor[], targets: Set<string>): RunRow {
+export function reviewRow(canvas: CanvasDocument, node: CanvasNode, models: readonly ModelDescriptor[], targets: Set<string>, projectRatio?: string): RunRow {
   const row: RunRow = { id: node.id, label: node.data.label || (typeof node.data.title === 'string' && node.data.title) || node.id, state: 'run', choices: [] };
+  if (node.type === 'video' && videoUpscaleProtocol(node.data.model)) return { ...row, state: 'confirm' };
+  if (node.type === 'image' && usesRunway(node.data)) return { ...row, state: 'confirm' };
   const model = reviewModel(node, models);
+  const ratio = node.data.aspectRatio ?? projectRatio;
+  if (unsupportedRunwayRatio(model, ratio)) {
+    return { ...row, state: 'blocked', reason: 'spec', current: ratio, aspectRatios: model?.capabilities?.aspectRatios };
+  }
   // A single account video already has a confirmation for its resolved gateway defaults.
   const singleAccountVideo = targets.size === 1 && model?.providerKind === 'opendesign-account';
   const choices = node.type === 'video' && !singleAccountVideo ? videoChoices(node.data, model) : [];
@@ -64,6 +85,7 @@ export function reviewRow(canvas: CanvasDocument, node: CanvasNode, models: read
     const current = [durationSec === undefined ? '' : durationSec + 's', resolution].filter(Boolean).join(' · ');
     return { ...row, state: 'blocked', reason: 'spec', current, choices };
   }
+  if (referenceProtocol(model?.compatible?.protocol)) return { ...row, state: 'confirm' };
   if (node.type === 'image' && validateCanvasNodeInputs(canvas, node, {
     models, plannedUpstreamNodeIds: targets,
   })?.code === 'image_reference_model_conflict') {

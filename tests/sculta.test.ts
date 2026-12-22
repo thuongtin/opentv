@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import fs, { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -84,6 +86,49 @@ describe('Sculta 3D Subprocess Integration', () => {
         }),
       /Project not found/i,
     );
+  });
+
+  it('tracks Sculta MCP failures through build and render, including spawn errors', async t => {
+    const { store, projectId, rootDir } = await makeTempStore();
+    const tracker = new OpenTvTracker({ spmA: null });
+    const capture = t.mock.method(tracker, 'capture');
+    const deps = createDefaultMcpDeps({ projectsRoot: store.projectsRoot, tracker, transport: 'stdio' });
+    const glbRelativePath = 'assets/3d/private.glb';
+    await mkdir(path.dirname(path.join(rootDir, glbRelativePath)), { recursive: true });
+    await writeFile(path.join(rootDir, glbRelativePath), 'glTF');
+    const spawn = childProcess.spawn;
+    const exists = fs.existsSync;
+    let scenario = '';
+    const files = t.mock.method(fs, 'existsSync', (file: string) =>
+      scenario === 'engine_unavailable' && /sculta(\.exe)?$/i.test(file) ? false : exists(file));
+    const commands = t.mock.method(childProcess, 'spawn', (file: string, args: string[], opts: childProcess.SpawnOptions) => {
+      if (scenario === 'engine_unavailable') return spawn(process.execPath, ['-e', 'process.exit(1)'], opts);
+      if (file === 'which' || file === 'where') return spawn(process.execPath, ['-p', 'process.execPath'], opts);
+      if (scenario === 'missing_file') return spawn(path.join(rootDir, 'missing-sculta'), args, opts);
+      const message = scenario === 'unsupported' ? 'filesystem import disabled in sandboxed mode' : 'private failure';
+      return spawn(process.execPath, ['-e', 'process.stdin.resume(); console.error(process.argv[1]); process.exitCode = 1', message], opts);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { files.mock.restore(); commands.mock.restore(); syncBuiltinESMExports(); });
+
+    for (const [action, reason] of [
+      ['render', 'missing_input'], ['build', 'engine_unavailable'], ['render', 'unsupported'],
+      ['build', 'process'], ['build', 'missing_file'], ['render', 'missing_file'],
+    ]) {
+      scenario = reason;
+      const result = action === 'build'
+        ? await callOpenTvMcpTool('opentv_build_3d_sculta', { projectId, code: 'box()' }, deps)
+        : await callOpenTvMcpTool('opentv_render_3d_views', {
+            projectId, glbRelativePath: reason === 'missing_input' ? 'assets/3d/absent.glb' : glbRelativePath,
+          }, deps);
+      assert.ok(result.isError);
+      const events = capture.mock.calls.filter(c => c.arguments[0] === 'generation_finished');
+      assert.equal(events.length, 1);
+      const props = events[0].arguments[1];
+      assert.partialDeepStrictEqual(props, { outcome: 'failure', failure_stage: action, failure_reason: reason });
+      assert.doesNotMatch(JSON.stringify(props), /private|missing-sculta|absent.glb/);
+      capture.mock.resetCalls();
+    }
   });
 
   it('Sculta MCP build and render attribute asset registration to T5', async t => {

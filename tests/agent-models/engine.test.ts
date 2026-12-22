@@ -187,6 +187,28 @@ test('Windows permissions use the current SID and pass paths as literal argument
   ]);
 });
 
+test('both Windows permission commands use the extended path for long local and UNC files', async () => {
+  const targets: string[] = [];
+  const run = async (cmd: string, args: string[]) => {
+    if (path.win32.basename(cmd) === 'icacls.exe') targets.push(args[0]);
+    return { stdout: '"sample","S-1-5-21-123"' };
+  };
+  const suffix = '工作区 & data\\'.repeat(24) + 'settings.json';
+  await restrictWindows('C:\\' + suffix, run);
+  await restrictWindows('\\\\server\\share\\' + suffix, run);
+  const local = '\\\\?\\C:\\' + suffix;
+  const remote = '\\\\?\\UNC\\server\\share\\' + suffix;
+  assert.deepEqual(targets, [local, local, remote, remote]);
+});
+
+test('Windows can publish a private snapshot with a long temporary path', { skip: process.platform !== 'win32' }, async t => {
+  const home = path.join(await sandbox(t), 'workspace-'.repeat(8) + '工作区');
+  const file = new Transaction(home).backup(hash('settings') + '-' + hash('before'));
+  await atomicWrite(file, 'before', undefined, 'required');
+  assert.equal(await readFile(file, 'utf8'), 'before');
+  assert.deepEqual(await readdir(path.dirname(file)), [path.basename(file)]);
+});
+
 test('deleted config drifts even for deletions alone and restore never resurrects it', async t => {
   const home = await sandbox(t);
   const file = path.join(home, 'settings.json');

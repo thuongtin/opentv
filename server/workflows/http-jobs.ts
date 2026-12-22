@@ -22,11 +22,13 @@ import type { WorkflowJob } from '../../shared/types.ts';
 import { MissingArkCredentialsError, MissingProviderCredentialsError, ModelUnavailableError, NoAccountModelError } from '../providers/store.ts';
 import { OpenDesignMediaError, WorkspaceUnavailableError } from '../providers/opendesign.ts';
 import { VideoPendingError, VideoRecoveryAccessError } from '../providers/errors.ts';
+import { LocalImageError } from '../providers/local-image.ts';
 import { LinkError } from '../providers/link.ts';
 import { NodeValidationError, type JobRetention, type WorkflowExecutor } from './executor.ts';
 
 // Keep the public error details identical for ?wait=1 and polled jobs.
 export function operationFailure(error: unknown): ({ status: 400 | 401 | 402 | 403 | 409 | 429 } & Record<string, unknown>) | undefined {
+  if (error instanceof LocalImageError) return { status: 400, code: error.code };
   if (error instanceof VideoPendingError) {
     return {
       status: 409, code: 'video_pending', taskId: error.taskId, timedOut: error.timedOut,

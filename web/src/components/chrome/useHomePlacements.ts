@@ -2,8 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { API_ENV } from '@shared/api-environment';
 import { visibleInterval } from '../../utils/visibleInterval';
 import { localPreferences } from '../../store/preferences';
-import { fetchHomePlacements } from '../../api/transport';
-import { selectPlacements, type Placement } from '../../api/homePlacements';
+import { fetchHomePlacements, selectPlacements, type Placement } from '../../api/homePlacements';
 import type { Locale } from '../../i18n/locale';
 
 const preferences = localPreferences();

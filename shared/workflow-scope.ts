@@ -1,6 +1,6 @@
 export type WorkflowScope = { nodeIds: string[] } | { all: true };
 
-export type VideoSpec = { durationSec: number; resolution: string };
+export type VideoSpec = { durationSec: number; resolution: string; syncBinding?: string };
 export type ExpectedVideoSpecs = Record<string, VideoSpec>;
 
 // A lost, malformed or empty selection must never turn into a full-canvas run.

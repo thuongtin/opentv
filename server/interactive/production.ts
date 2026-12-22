@@ -280,7 +280,8 @@ export async function batchGenerateStoryMedia(opts: GenerationContext & {
     try {
       const result = await generateInteractiveNodeMedia({ ...opts, story: batch.story, request: { ...settings, target, nodeId } });
       batch.story = result.story;
-      batch.totalEstimatedCostUsd += result.estimatedCostUsd;
+      if (result.estimatedCostUsd === undefined) delete batch.totalEstimatedCostUsd;
+      else if (batch.totalEstimatedCostUsd !== undefined) batch.totalEstimatedCostUsd += result.estimatedCostUsd;
       batch.generatedNodeIds.push(nodeId);
     } catch (error) {
       signal?.throwIfAborted();

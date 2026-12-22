@@ -104,6 +104,7 @@ export interface ToolCallFinished {
 }
 
 export interface GenerationFinished {
+  scultaStage?: 'build' | 'render' | 'save';
   localEngine?: import('./providers/local-video.ts').LocalVideoEngine;
   generationId: string;
   taskId?: string;
@@ -167,6 +168,9 @@ export function resolveProjectCreateTracking(body: {
 }
 
 export interface WorkflowRunFinished {
+  failureStage?: 'preflight' | 'workflow' | 'prepare' | 'queue' | 'submit' | 'generate' | 'save';
+  failedNodeType?: string;
+  failedGenerationId?: string;
   workId?: string;
   chatId?: string;
   turnId?: string;

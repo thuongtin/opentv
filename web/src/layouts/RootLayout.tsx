@@ -1,3 +1,4 @@
+import { LoginButton } from '../components/common/LoginButton';
 import { PortalContainer } from '../productRoot';
 import { Suspense, lazy, use, useCallback, useEffect, useRef, useState } from 'react';
 import { createTrackingEntryId, trackUiClick } from '../tracking/tracert';
@@ -477,7 +478,7 @@ export function RootLayout() {
                 </span>
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-6)' }}>
-                <Button
+                <LoginButton
                   type="button"
                   variant="primary"
                   size="sm"
@@ -492,7 +493,7 @@ export function RootLayout() {
                   }
                 >
                   <span>{locale === 'zh-CN' ? '重新登录' : 'Sign in again'}</span>
-                </Button>
+                </LoginButton>
                 <Button
                   type="button"
                   variant="ghost"

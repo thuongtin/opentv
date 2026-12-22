@@ -1,7 +1,13 @@
+import { referenceProtocol, type ReferenceReview } from '../../shared/video-references.ts';
+import { workflowLevels, referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
+import { usesRunway, type UpscaleReview } from '../../shared/runway.ts';
+import { imageAspectRatio } from '../../shared/image-ratios.ts';
+import { resolveImageMask } from './image-inputs.ts';
 import { toAssetRef } from '../projects/asset-paths.ts';
 import type { NodeModelBindingInput, NodeModelBindingResult } from '../providers/store.ts';
 import { GenerationTrace } from '../generation-tracking.ts';
 import { localizeTemplateInputs } from './template-inputs.ts';
+import { isOpenDesignVideoTake } from '../../shared/video-take.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { resolveInputAsset, unresolvedInputReason, type ProjectAccess } from '../projects/source-access.ts';
 import { captureRunInputs, fingerprint as reviewFingerprint, takeFingerprints } from './run-review.ts';
@@ -19,7 +25,8 @@ import { reviewKeyframes, type FrameReview, type FrameReviewer } from '../remake
 import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts'; import { clearFailedVideoReceipt } from './receipt-protection.ts';
 import { MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
-import { bindExecutionProvider } from './execution-provider.ts';
+import { bindExecutionProvider, requireUpscaleReview, validateBindings, type GeneratedMediaOutput, type NodeModelValidationContext, type WorkflowVideoInput } from './execution-provider.ts';
+export type { GeneratedMediaOutput, NodeModelValidationContext } from './execution-provider.ts';
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
@@ -30,9 +37,10 @@ import {
   applyNodeOverrides,
   audioGenerationPrompt,
   connectedImageAssets,
+  explicitFrameIssue,
   formatWorkflowValidationIssue,
   isWorkflowSource,
-  lipsyncInputConflict,
+  referenceRoleConflict, lipsyncInputConflict,
   NodeValidationError,
   normalizeAudioMode,
   normalizeImageMode,
@@ -52,6 +60,7 @@ import type {
   NodeStatus,
   NodeTake,
   ProjectMetadata,
+  ModelDescriptor,
   ScriptShot,
   WorkflowJob,
   VideoOrder,
@@ -61,29 +70,17 @@ import {
   OpenDesignMediaError,
   VideoSubmissionUnknownError,
   type BeforeVideoDispatch,
-  type VideoQueueStateEvent,
-  type VideoReceipt,
 } from '../providers/opendesign.ts';
+import type { VideoOrderUpdate } from '../providers/media-recovery.ts';
 import { getOpenDesignVideoQueue } from '../providers/opendesign-video-queue.ts';
 import { castVoices, compatibleVoice, speechVoices } from '../../shared/speech-voices.ts';
 import { emitEvent, type WorkflowOutcome } from '../events.ts';
-import {
-  buildEditorSrt,
-  ffmpegMedia,
-  type MediaProbeResult,
-} from '../media/ffmpeg.ts';
+import { buildEditorSrt, ffmpegMedia, type MediaProbeResult } from '../media/ffmpeg.ts';
 import { enrichAssetRefsWithDimensions } from '../media/image-dimensions.ts';
 import { assertValidMediaInputs, type MediaInputCheckItem } from '../media/validate-media.ts';
-import {
-  type AudioModelSource,
-  prepareAudioModelUpdate,
-  reconcileAudioNodeModelUpdate,
-} from '../projects/account-models.ts';
+import { type AudioModelSource, prepareAudioModelUpdate, reconcileAudioNodeModelUpdate } from '../projects/account-models.ts';
 import { CanvasRevisionConflictError, type ProjectStore } from '../projects/store.ts';
-import {
-  type TrackingCaller,
-  type TrackingRunScope,
-} from '../../shared/tracking-config.ts';
+import type { TrackingCaller, TrackingRunScope } from '../../shared/tracking-config.ts';
 import type { OpenTvTracker, RequestTrackingContext } from '../tracking.ts';
 
 function isWorkspaceFatalError(error: unknown): boolean {
@@ -98,40 +95,20 @@ export interface ExecutionTrackingContext {
   runScope?: TrackingRunScope;
 }
 
-export interface GeneratedMediaOutput {
-  buffer: Buffer;
-  filename?: string;
-  mimeType?: string;
-  url?: string;
-}
-
-export interface NodeModelValidationContext {
-  requireProvider?: boolean;
-  imagePaths?: string[];
-  consistencyImagePaths?: string[];
-  missingImageInput?: boolean;
-  aspectRatio?: AspectRatio;
-  mode?: string;
-  audioTrackKind?: 'voiceover' | 'bgm' | 'sfx';
-  hasFirstFrame?: boolean;
-  hasLastFrame?: boolean;
-  hasReferenceImages?: boolean;
-  hasVideoInput?: boolean;
-  hasAudioInput?: boolean;
-}
-
 export interface ProviderGatewayLike extends AudioModelSource {
   /** Adapters with asynchronous discovery check again immediately before submission. */
   checksDispatch?: boolean;
   withWorkflowAccount?<T>(run: () => Promise<T>): Promise<T>;
   reviewFrames?: FrameReviewer;
   reviewVideo?: TakeReviewer;
+  preflightSyncVideo?(node: CanvasNode, context: NodeModelValidationContext, signal?: AbortSignal): Promise<void>;
   preflightAdaptationMedia?(nodes: CanvasNode[], signal?: AbortSignal): Promise<void>;
   validateMediaBindings?(
     nodes: CanvasNode[],
     signal?: AbortSignal,
     contexts?: ReadonlyMap<string, NodeModelValidationContext>,
-  ): Promise<void>;
+    workflowPreflight?: boolean,
+  ): Promise<void | ReadonlyMap<string, ModelDescriptor>>;
   resolveNodeModelBinding?(input: NodeModelBindingInput): Promise<NodeModelBindingResult>;
 
   generateText(input: {
@@ -153,6 +130,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
   }>;
 
   generateImage(input: {
+    upscaleReview?: UpscaleReview;
     beforeDispatch?: () => Promise<void>;
     requiredProviderId?: string;
     model?: string;
@@ -163,6 +141,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
     resolution?: string;
     background?: 'auto' | 'opaque' | 'transparent';
     outscale?: number;
+    resolvedMask?: NodeModelValidationContext['resolvedMask'];
     imagePaths?: string[];
     consistencyImagePaths?: string[];
     seed?: number;
@@ -176,41 +155,13 @@ export interface ProviderGatewayLike extends AudioModelSource {
     providerId?: string;
     costUsd?: number;
     imageEdited?: boolean;
+    imageSizeOmitted?: boolean;
   }>;
 
-  recoverVideo?(order: VideoOrder, update: (status: 'succeeded' | 'failed' | 'pending', cost?: number) => Promise<void>): Promise<Buffer | undefined>;
+  recoverVideo?(order: VideoOrder, update: VideoOrderUpdate, signal?: AbortSignal): Promise<Buffer | undefined>;
+  usesCompatibleVideo?(node: CanvasNode): Promise<boolean>;
   isOpenDesignVideo?(node: CanvasNode, signal?: AbortSignal): Promise<boolean>;
-  generateVideo(input: {
-    beforeDispatch?: BeforeVideoDispatch;
-    onDispatchRejected?: () => void;
-    onTerminalError?: (error: unknown) => void;
-    onQueueState?: (state: VideoQueueStateEvent) => Promise<void> | void;
-    requiredProviderId?: string;
-    onReceipt?: (receipt: VideoReceipt) => Promise<void>;
-    onProgress?: (progress: number, message?: string) => void;
-    model?: string;
-    providerId?: string;
-    prompt: string;
-    negativePrompt?: string;
-    aspectRatio?: AspectRatio;
-    resolution?: string;
-    durationSec?: number;
-    generateAudio?: boolean;
-    firstFramePath?: string;
-    lastFramePath?: string;
-    referenceImagePaths?: string[];
-    videoPath?: string;
-    audioPath?: string;
-    mode?: string;
-    nodeMode?: string;
-    seed?: number;
-    idempotencyKey?: string;
-    queueTicket?: number;
-    queueMaxConcurrency?: number;
-    queueAbortSignal?: AbortSignal;
-    onQueueEntered?: () => void;
-    signal?: AbortSignal;
-  }): Promise<{
+  generateVideo(input: WorkflowVideoInput): Promise<{
     outputs: GeneratedMediaOutput[];
     model: string;
     providerId?: string;
@@ -240,6 +191,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
 }
 
 export interface RunNodeOptions extends ExecutionOptions {
+  editSources?: Map<string, Blob>;
   externalMcp?: boolean;
   confirmedVideoOrderId?: string;
   canAccessProject?: ProjectAccess;
@@ -1277,12 +1229,14 @@ export class WorkflowExecutor {
     );
     const canvasNodesById = new Map(canvas.nodes.map((n) => [n.id, n]));
 
+    const framesOnly = node.type === 'video' && resolveCanvasVideoMode(canvas, node, true) === 'first-last-frame';
     for (const charId of lock.characterIds ?? []) {
       const entity = entitiesById.get(charId);
       if (entity) {
         if (entity.visualPrompt?.trim()) {
           promptSnippets.push(`${entity.name}: ${entity.visualPrompt.trim()}`);
         }
+        if (framesOnly) continue;
         await pushAssetPath(entity.refAssetPath, entity.name);
         if (entity.refNodeId) {
           const refNode = canvasNodesById.get(entity.refNodeId);
@@ -1318,8 +1272,11 @@ export class WorkflowExecutor {
   ): Promise<{
     promptParts: string[];
     shots: EditorShot[];
+    resolvedMask?: NodeModelValidationContext['resolvedMask'];
     directImagePaths: string[];
     missingImageInput: boolean;
+    frameIssue?: ReturnType<typeof explicitFrameIssue>;
+    missingDirectInput: boolean;
     directFirstFramePath?: string;
     directLastFramePath?: string;
     referenceImagePaths: string[];
@@ -1399,8 +1356,9 @@ export class WorkflowExecutor {
       }
       const imageAssets = connectedImageAssets(up, node.type, targetHandle);
       if (imageAssets) {
-        if (!willRunUpstream && node.type === 'image') {
-          if ((up.type === 'image' && !up.data.outputAssets?.length) || !imageAssets.some(ref => ref.kind === 'image')) missingImageInput = true;
+        if (!willRunUpstream && (node.type === 'video' || node.type === 'image')) {
+          if ((node.type === 'image' && up.type === 'image' && !up.data.outputAssets?.length) ||
+              !imageAssets.some(ref => ref.kind === 'image')) missingImageInput = true;
         }
         if (willRunUpstream) {
           plannedImageEntries.push({
@@ -1542,15 +1500,8 @@ export class WorkflowExecutor {
     }
 
     const handleRefImages = resolvedImages.filter((i) => i.targetHandle === 'ref_image');
-    const allDirectImages = [...resolvedImages, ...plannedImageEntries];
-    const { firstFrame, lastFrame } = resolveFirstLastFrameEntries(
-      allDirectImages.map((item) => ({
-        ...item,
-        key: item.path,
-        role: item.ref.role,
-        targetHandle: item.targetHandle,
-      })),
-    );
+    const allDirectImages = [...resolvedImages, ...plannedImageEntries].map(item => ({ ...item, key: item.path, role: item.ref.role }));
+    const { firstFrame, lastFrame } = resolveFirstLastFrameEntries(allDirectImages);
 
     const orderedVisualEntries: Array<{ orderIdx: number; path: string; durationSec?: number }> =
       resolvedImages.map((img) => ({
@@ -1710,7 +1661,7 @@ export class WorkflowExecutor {
     }
 
     const alignedAudioTracks =
-      rawAudioTracks.length > 0 && !plannedUpstreamNodeIds
+      rawAudioTracks.length > 0 && !plannedUpstreamNodeIds && canonicalizeVideoMode(node.data.mode) !== 'reference-to-video'
         ? await ffmpegMedia.alignSequentialAudioTracks(
             clipsForTiming,
             rawAudioTracks,
@@ -1718,13 +1669,7 @@ export class WorkflowExecutor {
         : rawAudioTracks;
     const audioTracks = [...alignedAudioTracks, ...plannedAudioTracks];
 
-    const consistency = await this.resolveConsistencyContext(
-      project,
-      canvas,
-      node,
-      plannedUpstreamNodeIds,
-      canAccessProject,
-    );
+    const consistency = await this.resolveConsistencyContext(project, canvas, node, plannedUpstreamNodeIds, canAccessProject);
     for (const [abs, meta] of consistency.pathMeta) {
       if (!pathMeta.has(abs)) pathMeta.set(abs, meta);
     }
@@ -1734,11 +1679,15 @@ export class WorkflowExecutor {
       : [...consistency.refImagePaths, ...handleRefImages.map(img => img.path), ...directImagePaths]);
 
     return {
+      resolvedMask: await resolveImageMask(this.store, projectId, node, resolvedImages[0]?.ref,
+        mergedRefPaths, canAccessProject),
       promptParts: [...promptParts, ...consistency.promptSnippets],
+      missingDirectInput: missingImageInput,
       missingImageInput: missingImageInput || resolvedImages.length !== imageEntries.length ||
         (normalizeImageMode(node.data.mode, node.data.model) !== 'upscale' && Boolean(consistency.missingRef)),
       shots: node.id === 'adapt-editor' && node.data.burnSubtitles === false ? [] : shots,
       directImagePaths,
+      frameIssue: explicitFrameIssue(allDirectImages),
       directFirstFramePath: firstFrame?.path,
       directLastFramePath: lastFrame?.path,
       referenceImagePaths: [...mergedRefPaths],
@@ -1818,15 +1767,16 @@ export class WorkflowExecutor {
       const imageMode = normalizeImageMode(node.data.mode, node.data.model);
       // Optional lock images must not force an edit model or mask a missing direct input.
       const direct = new Set(upstream.directImagePaths);
-      const imagePaths = imageMode === 'upscale' ? upstream.directImagePaths : [...direct];
+      const imagePaths = imageMode === 'upscale' && !usesRunway(node.data) ? upstream.directImagePaths : [...direct];
       const consistencyImagePaths = imageMode === 'upscale' ? [] : upstream.referenceImagePaths.filter(path => !direct.has(path));
       return {
         mode: node.data.mode || imageMode,
         hasReferenceImages: imagePaths.length > 0,
         imagePaths,
+        resolvedMask: upstream.resolvedMask,
         consistencyImagePaths,
         missingImageInput: upstream.missingImageInput,
-        aspectRatio: node.data.aspectRatio ?? project.aspectRatio ?? '9:16',
+        aspectRatio: imageAspectRatio(node.data.aspectRatio, project.aspectRatio),
       };
     }
     if (node.type === 'video') {
@@ -1836,14 +1786,25 @@ export class WorkflowExecutor {
       const isExtend = videoMode === 'video-extend';
       const usesVideoInput =
         isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
+      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths;
+      const video = usesVideoInput ? upstream.videoClipPaths[0]?.path : undefined;
+      const references = videoMode === 'reference-to-video' ? {
+        videos: upstream.videoClipPaths.map(clip => clip.path), audio: upstream.audioTracks.map(track => track.path),
+        links: node.data.referenceLinks ?? [],
+      } : undefined;
       return {
+        videoInputs: { image: firstFramePath, lastImage: lastFramePath, referenceImages, video, references },
+        videoEditInputs: videoMode === 'video-to-video' ? {
+          videos: upstream.videoClipPaths.length, audio: !!(upstream.audioTracks.length || upstream.missingAudios.length),
+          styles: [...new Set(upstream.directImagePaths)], missingStyle: upstream.missingDirectInput,
+        } : undefined,
         mode: isExtend && canonicalizeVideoMode(node.data.mode) !== 'video-extend' ? 'video-to-video' : videoMode,
+        aspectRatio: node.data.aspectRatio ?? project.aspectRatio ?? '9:16',
+        frameIssue: videoMode === 'first-last-frame' ? upstream.frameIssue : undefined,
         hasFirstFrame: Boolean(firstFramePath),
         hasLastFrame: Boolean(lastFramePath),
-        hasReferenceImages:
-          !(isTextToVideo || isLipsync || isUpscale || isExtend) &&
-          upstream.referenceImagePaths.length > 0,
-        hasVideoInput: usesVideoInput && upstream.videoClipPaths.length > 0,
+        hasReferenceImages: referenceImages.length > 0,
+        hasVideoInput: Boolean(video),
         hasAudioInput: isLipsync && upstream.audioTracks.length > 0,
       };
     }
@@ -1899,6 +1860,11 @@ export class WorkflowExecutor {
       const isUpscale = videoMode === 'upscale';
       const isExtend = videoMode === 'video-extend';
       const usesVideoInput = isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
+      if (videoMode === 'reference-to-video') {
+        for (const clip of upstream.videoClipPaths) push('video', clip.path);
+        for (const track of upstream.audioTracks) push('audio', track.path);
+        items.push(...upstream.missingVideos, ...upstream.missingAudios);
+      }
       if (usesVideoInput) {
         push('video', upstream.videoClipPaths[0]?.path);
         items.push(...upstream.missingVideos);
@@ -1937,6 +1903,7 @@ export class WorkflowExecutor {
     plannedUpstreamNodeIds?: ReadonlySet<string>,
     signal?: AbortSignal,
     canAccessProject?: ProjectAccess,
+    referenceReview?: ReferenceReview,
   ) {
     const conflict = lipsyncInputConflict(canvas, effectiveNode, 'zh-CN', plannedUpstreamNodeIds);
     if (conflict) throw new NodeValidationError(conflict.message, conflict.code);
@@ -1952,6 +1919,9 @@ export class WorkflowExecutor {
     const videoMode = effectiveNode.type === 'video'
       ? resolveCanvasVideoMode(canvas, effectiveNode, hasDirectOrMissingImage)
       : undefined;
+    if (videoMode && referenceRoleConflict(canvas, effectiveNode, videoMode, plannedUpstreamNodeIds)) {
+      throw new NodeValidationError('Check reference media roles.', 'video_ref_role');
+    }
     const firstFramePath = videoMode === 'image-to-video' || videoMode === 'first-last-frame'
       ? upstream.directFirstFramePath : undefined;
     const lastFramePath = videoMode === 'first-last-frame' ? upstream.directLastFramePath : undefined;
@@ -1969,13 +1939,26 @@ export class WorkflowExecutor {
       firstFramePath,
       lastFramePath,
     );
-    await assertValidMediaInputs(mediaItems, { signal });
+    const context = this.buildModelValidationContext(effectiveNode, upstream, project, videoMode, firstFramePath, lastFramePath);
+    const deferEditMedia = videoMode === 'video-to-video' && canonicalizeVideoMode(effectiveNode.data.mode) === 'video-to-video' &&
+      mediaItems.length > 0 && await this.providers.usesCompatibleVideo?.(effectiveNode);
+    const deferred = deferEditMedia
+      ? mediaItems.filter(item => item.kind === 'video' ? !item.forcedReason : item.kind === 'image' &&
+        !upstream.directImagePaths.includes(item.absPath) && !upstream.missingDirectImages.includes(item)) : [];
+    if (deferred.length) context.providerChecks = deferred;
+    let checks = mediaItems.filter(item => !deferred.includes(item));
+    const reference = videoMode === 'reference-to-video';
+    if (reference && !referenceProtocol(referenceReview?.protocol)) {
+      await assertValidMediaInputs(checks.filter(item => item.kind === 'image'), { signal });
+      checks = checks.filter(item => item.kind !== 'image');
+    }
+    await assertValidMediaInputs(checks, { signal, selfContained: reference });
     const issue = validateResolvedNodeInputs({
       node: effectiveNode,
       deferImageModelCheck: Boolean(this.providers.validateMediaBindings),
       videoMode,
       combinedPrompt,
-      directImageCount: upstream.directImagePaths.length,
+      directImageCount: videoMode === 'reference-to-video' ? upstream.referenceImagePaths.length : upstream.directImagePaths.length,
       hasDirectFirstFrame: Boolean(firstFramePath),
       hasDirectLastFrame: Boolean(lastFramePath),
       hasExtraReference: upstream.referenceImagePaths.some((ref) => ref !== firstFramePath && ref !== lastFramePath),
@@ -1985,7 +1968,7 @@ export class WorkflowExecutor {
     if (issue) {
       throw new NodeValidationError(issue.message, issue.code);
     }
-    return { upstream, combinedPrompt, videoMode, firstFramePath, lastFramePath };
+    return { upstream, combinedPrompt, videoMode, firstFramePath, lastFramePath, context };
   }
 
   private async composePrompt(
@@ -2097,48 +2080,46 @@ export class WorkflowExecutor {
 
   private async restoreVideoOrder(project: ProjectMetadata, order: VideoOrder, revision: ExecutionRevision, signal?: AbortSignal) {
     if (!this.providers.recoverVideo) throw new NodeValidationError('Video recovery unavailable / 暂时无法查询视频订单');
-    const { canvasId, nodeId } = order;
+    const { canvasId, nodeId, take: { durationSec, resolution } } = order;
     const projectId = project.id;
     const receipt = new ExecutionReceipt(project.rootDir, canvasId, nodeId);
-    const buffer = await this.providers.recoverVideo(order, async (status, cost) => {
+    let failureMessage: string | undefined;
+    const buffer = await this.providers.recoverVideo(order, async (status, cost, upscaleNeedsReview, message) => {
+      if (upscaleNeedsReview) order.take.upscaleNeedsReview = true;
+      failureMessage = message;
       order.status = status;
       order.actualCostUsd = cost;
       order.take.costUsd = cost ?? order.take.costUsd;
       await this.recordVideoOrder(projectId, order);
-    });
-    if (!buffer) {
-      if (order.status === 'failed') {
-        const canvas = await this.setNodeStatus(projectId, canvasId, nodeId, 'error', {
-          errorMessage: `Cloud video task ${order.taskId} failed. / 云端视频任务（${order.taskId}）未成功。`,
-        }, order.jobId ?? order.id, revision);
-        return { status: order.status, canvas };
-      }
-      return { status: order.status, waitTimedOut: order.waitTimedOut };
+    }, signal);
+    if (!buffer && order.status === 'failed') {
+      const canvas = await this.setNodeStatus(projectId, canvasId, nodeId, 'error', {
+        errorMessage: failureMessage ?? `Cloud video task ${order.taskId} failed. / 云端视频任务（${order.taskId}）未成功。`,
+      }, order.jobId ?? order.id, revision);
+      return { status: order.status, canvas };
     }
+    if (!buffer) return { status: order.status, waitTimedOut: order.waitTimedOut };
     signal?.throwIfAborted();
     const current = await this.store.getCanvas(projectId, canvasId);
     const node = current.nodes.find(item => item.id === nodeId && item.type === 'video');
     if (!node) throw new NodeValidationError('Original video node unavailable / 原视频节点不存在');
     const history = node.data.takeHistory ?? [];
     let canvas = current;
-    if (order.supersededBy && !history.some(take => take.id === order.take.id)) {
-      const { outputAssets, outputMetadataSource } = await this.saveVideoOutputs(projectId, canvasId, nodeId, order.take, [{ buffer, mimeType: 'video/mp4' }]);
-      // A newer confirmed order stays active. This video becomes another version.
-      canvas = await this.setNodeStatus(projectId, canvasId, nodeId, existing => existing.data.status ?? 'idle', {
-        takeHistory: [...history, { ...order.take, outputMetadataSource, outputAssets }], errorCode: node.data.errorCode,
-      }, undefined, revision);
-      emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
-    } else if (!history.some(take => take.id === order.take.id)) {
+    if (!history.some(take => take.id === order.take.id)) {
       const { outputAssets, outputMetadataSource } = await this.saveVideoOutputs(projectId, canvasId, nodeId, order.take,
         [{ buffer, mimeType: 'video/mp4' }]);
-      canvas = await this.setNodeStatus(projectId, canvasId, nodeId, 'completed', {
-        ...(order.take.durationSec !== undefined ? { durationSec: order.take.durationSec } : {}),
-        ...(order.take.resolution !== undefined ? { resolution: order.take.resolution } : {}),
-        outputAssets, takeHistory: [...history, { ...order.take, outputMetadataSource, outputAssets }], activeTakeIndex: history.length,
-        lastCostUsd: order.take.costUsd, errorMessage: undefined, stale: false,
-        staleReason: undefined, staleSince: undefined,
-      }, undefined, revision);
-      canvas = (await this.propagateDownstreamStale(projectId, canvas, nodeId, '上游视频已更新', revision)).canvas;
+      const takeHistory = [...history, { ...order.take, outputMetadataSource, outputAssets }];
+      // A superseded order adds a version without replacing the active order or its settings.
+      canvas = order.supersededBy
+        ? await this.setNodeStatus(projectId, canvasId, nodeId, existing => existing.data.status ?? 'idle',
+          { takeHistory, errorCode: node.data.errorCode }, undefined, revision)
+        : await this.setNodeStatus(projectId, canvasId, nodeId, 'completed', {
+          ...(!order.compatible?.protocol.endsWith('-upscale') && durationSec !== undefined ? { durationSec } : {}),
+          ...(resolution !== undefined ? { resolution } : {}),
+          outputAssets, takeHistory, activeTakeIndex: history.length, lastCostUsd: order.take.costUsd,
+          errorMessage: undefined, stale: false, staleReason: undefined, staleSince: undefined,
+        }, undefined, revision);
+      if (!order.supersededBy) canvas = (await this.propagateDownstreamStale(projectId, canvas, nodeId, '上游视频已更新', revision)).canvas;
       emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
     }
     await receipt.finishRecovered(order.jobId ?? order.id, order.completionDigest);
@@ -2152,8 +2133,8 @@ export class WorkflowExecutor {
     nodeId: string,
     options: RunNodeOptions = {},
     workflowRevision?: ExecutionRevision,
+    trace = new GenerationTrace(this.tracker),
   ): Promise<{ node: CanvasNode; canvas: CanvasDocument; job: WorkflowJob }> {
-    const trace = new GenerationTrace(this.tracker);
     const run = () => trace.run(() => this.executeNode(trace, projectId, canvasId, nodeId, options, workflowRevision));
     if (workflowRevision) return run();
     return this.providers.withWorkflowAccount?.(run) ?? run();
@@ -2216,11 +2197,13 @@ export class WorkflowExecutor {
     // transitioning node status to running, resolving models, or calling providers.
     const requestedNode = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
     const { node: effectiveNode, requiredProviderId } = bindExecutionProvider(requestedNode, options);
+    const upscale = options.upscales?.get(nodeId);
     // Recovery uses the submitted take. A draft may have lost its prompt or references
     // since the gateway accepted the order. Changed settings are a new request.
     const outstanding = targetNode.type === 'video' ? outstandingVideoOrder(project, canvas.id, nodeId) : undefined;
     const switched = Boolean(outstanding && videoOrderInputsChanged(outstanding, project, canvas, requestedNode));
     const accepted = switched ? undefined : outstanding;
+    if (!accepted) requireUpscaleReview(effectiveNode, options);
     let invalidInputs: unknown;
     const inputs = accepted ? undefined : await this.prepareAndValidateNodeInputs(
       project,
@@ -2229,6 +2212,7 @@ export class WorkflowExecutor {
       undefined,
       options.signal,
       options.canAccessProject,
+      options.referenceReviews?.get(nodeId),
     ).catch(error => { // Changed settings still check the original order. Only a new order needs valid inputs.
       if (!switched) throw error;
       invalidInputs = error;
@@ -2240,9 +2224,7 @@ export class WorkflowExecutor {
       ? priorState(canvas, nodeId) : undefined;
     const plannedPrompt = inputs?.combinedPrompt ?? accepted?.take.prompt ?? '';
     const combinedPrompt = state ? plannedPrompt + '\n' + state.prompt : plannedPrompt;
-    const validationContext = inputs ? this.buildModelValidationContext(
-      effectiveNode, inputs.upstream, project, inputs.videoMode, inputs.firstFramePath, inputs.lastFramePath,
-    ) : {};
+    const validationContext: NodeModelValidationContext = inputs?.context ?? {};
     const startGeneration = () => trace.start({
       workId: project.id, nodeType: effectiveNode.type,
       chatId: options.tracking?.chatId, turnId: options.tracking?.turnId,
@@ -2256,13 +2238,14 @@ export class WorkflowExecutor {
       startGeneration();
       trace.finish({ ...input, attemptNo });
     };
+    validationContext.referenceReview = options.referenceReviews?.get(nodeId);
     if (requiredProviderId) validationContext.requireProvider = true;
+    let editModel: ModelDescriptor | undefined;
     try {
-      if (inputs) await this.providers.validateMediaBindings?.(
-        [effectiveNode],
-        options.signal,
-        new Map([[effectiveNode.id, validationContext]]),
-      );
+      if (inputs) {
+        const contexts = new Map([[effectiveNode.id, validationContext]]);
+        editModel = (await validateBindings(this.providers, [effectiveNode], options.signal, contexts, options.editSources))?.get(effectiveNode.id);
+      }
     } catch (error) {
       const terminalError = options.externalMcp && options.signal?.aborted ? new CancelledNodeRun('Node run cancelled', { cause: error }) : error;
       if (!(terminalError instanceof NodeValidationError) && !(terminalError instanceof CanvasRevisionConflictError)) {
@@ -2282,7 +2265,7 @@ export class WorkflowExecutor {
     const fingerprint = (node: CanvasNode) => createHash('sha256').update(JSON.stringify([
       node.data, Object.entries(options.overrides ?? {}).sort(([a], [b]) => a.localeCompare(b)),
       requiredProviderId, project.aspectRatio, combinedPrompt, inputs?.firstFramePath, inputs?.lastFramePath,
-      inputs?.upstream.referenceImagePaths, inputs?.upstream.videoClipPaths[0]?.path, inputs?.upstream.audioTracks[0]?.path,
+      inputs?.upstream.referenceImagePaths, inputs?.upstream.videoClipPaths.map(clip => clip.path), inputs?.upstream.audioTracks.map(track => track.path),
     ])).digest('hex');
     const recoveredFingerprint = (node: CanvasNode) => {
       const { takeHistory, activeTakeIndex, ...draft } = node.data;
@@ -2297,7 +2280,7 @@ export class WorkflowExecutor {
     }
 
     const reviewInputs = !accepted && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
-      ? await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject).catch(() => undefined)
+      ? await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel).catch(() => undefined)
       : undefined;
     const jobId = options.jobId ?? `job-${randomUUID()}`;
     const nodeExecKey = this.nodeExecutionKey(project.id, canvas.id, nodeId);
@@ -2326,9 +2309,9 @@ export class WorkflowExecutor {
     let supersededOrder: VideoOrder | undefined; // Marked once the new order is accepted, with or without a receipt.
     const markSuperseded = async () => { if (supersededOrder) await this.recordVideoOrder(project.id, { ...supersededOrder, supersededBy: jobId }); supersededOrder = undefined; };
     let videoMetadataSource: NodeTake['outputMetadataSource'];
-    const setVideoOrder = (order: VideoOrder) => {
+    const setVideoOrder = async (order: VideoOrder) => {
+      await this.recordVideoOrder(project.id, order);
       videoOrder = order;
-      return this.recordVideoOrder(project.id, order);
     };
     let releaseStitchCommit: (() => void) | undefined;
     const onParentAbort = () => controller.abort(options.signal?.reason);
@@ -2406,7 +2389,7 @@ export class WorkflowExecutor {
           const { taskId, workspaceId, status, actualCostUsd } = order;
           job = this.upsertJob({ ...job, videoTask: { taskId, workspaceId, status, actualCostUsd } });
           const result = await this.restoreVideoOrder(latest, order, revision, controller.signal);
-          if (result.status === 'failed' && switched && !guarded) { // Final: submit the changed settings once.
+          if (result.status === 'failed' && switched && !guarded && !order.compatible) { // Final: submit the changed settings once.
             job = this.upsertJob({ ...job, videoTask: undefined });
             recovering = false;
             break recheck;
@@ -2439,7 +2422,7 @@ export class WorkflowExecutor {
       }
       if (!inputs && invalidInputs) throw invalidInputs;
       if (!inputs) throw new NodeValidationError('Video order unavailable / 视频订单不可用');
-      const { upstream, videoMode, firstFramePath, lastFramePath } = inputs;
+      const { upstream, videoMode } = inputs;
       if (guarded) {
         await receipt.check();
         await receipt.claim(jobId);
@@ -2668,7 +2651,8 @@ export class WorkflowExecutor {
                   costUsd: 0,
                 }
               : await this.providers.generateImage({
-                  beforeDispatch: batchIdx === 0 || options.externalMcp ? beforeDispatch : undefined,
+                  upscaleReview: upscale && !('kind' in upscale) ? upscale : undefined,
+                  beforeDispatch: batchIdx === 0 || options.externalMcp || validationContext.resolvedMask ? beforeDispatch : undefined,
                   model: requestedModel,
                   ...mediaRoute,
                   prompt: imagePrompt,
@@ -2678,6 +2662,7 @@ export class WorkflowExecutor {
                   background: effectiveNode.data.imageBackground,
                   outscale: effectiveNode.data.outscale,
                   imagePaths: validationContext.imagePaths,
+                  resolvedMask: validationContext.resolvedMask,
                   consistencyImagePaths: validationContext.consistencyImagePaths,
                   seed: batchSeed,
                   mode: effectiveNode.data.mode || imageMode,
@@ -2693,6 +2678,7 @@ export class WorkflowExecutor {
                 });
           usedModel = res.model || requestedModel;
           usedProviderId = res.providerId || usedProviderId;
+          resolvedTakeResolution = res.imageSizeOmitted ? undefined : effectiveNode.data.resolution;
           if (typeof res.costUsd === 'number') {
             totalImageCost += res.costUsd;
             hasProviderCost = true;
@@ -2746,7 +2732,7 @@ export class WorkflowExecutor {
               modelId: usedModel,
               providerId: usedProviderId,
               ...(aspectRatio !== undefined ? { aspectRatio } : {}),
-              ...(effectiveNode.data.resolution !== undefined ? { resolution: effectiveNode.data.resolution } : {}),
+              ...(resolvedTakeResolution !== undefined ? { resolution: resolvedTakeResolution } : {}),
               prompt: combinedPrompt,
               costUsd: res.costUsd ?? (usedModel ? computeEstimatedCostUsd(usedModel, { count: batchRefs.length }) : 0),
               outputAssets: batchRefs,
@@ -2758,29 +2744,24 @@ export class WorkflowExecutor {
           (updatePatch as Record<string, unknown>).__extraTakes = extraTakes;
         }
       } else if (effectiveNode.type === 'video') {
+        const videoReview = upscale && 'kind' in upscale ? upscale : undefined;
         const isLipsync = videoMode === 'lipsync';
         const isUpscale = videoMode === 'upscale';
-        const isExtend = videoMode === 'video-extend';
         const isTextToVideo = videoMode === 'text-to-video';
-
-        const upstreamVideoPath = upstream.videoClipPaths[0]?.path;
         const upstreamAudioPath = upstream.audioTracks[0]?.path;
-
         const requestedModel = effectiveNode.data.model?.trim() || undefined;
         usedModel = requestedModel;
-        const durationSec = effectiveNode.data.durationSec ?? 5;
-        const aspectRatio = effectiveNode.data.aspectRatio ?? project.aspectRatio ?? '9:16';
+        const durationSec = videoReview ? undefined : effectiveNode.data.durationSec ?? 5;
+        const aspectRatio = videoReview ? 'auto' : effectiveNode.data.aspectRatio ?? project.aspectRatio ?? '9:16';
         resolvedTakeAspectRatio = aspectRatio;
         resolvedTakeDurationSec = durationSec;
-        if (!atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
+        if (!videoReview && !atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
         const videoPrompt =
           isTextToVideo || isLipsync || isUpscale
             ? combinedPrompt
             : combinedPrompt ||
               'smooth cinematic camera movement, natural atmospheric motion';
 
-        const usesVideoInput =
-          isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
         const inputKey = videoOrderInputKey(project, canvas, requestedNode);
         const batchCount = supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1)));
         const savedRefs: AssetRef[] = [];
@@ -2801,8 +2782,7 @@ export class WorkflowExecutor {
               if (!spec) {
                 return beforeDispatch(submission);
               }
-              // The catalog can change between confirmation and the actual gateway request.
-              if (options.expectedVideoSpecs) {
+              if (!videoReview && options.expectedVideoSpecs && !spec.syncBinding) {
                 const expected = options.expectedVideoSpecs[nodeId];
                 if (!expected || expected.durationSec !== spec.durationSec ||
                     typeof expected.resolution !== 'string' ||
@@ -2812,8 +2792,8 @@ export class WorkflowExecutor {
               }
               resolvedTakeDurationSec = spec.durationSec ?? durationSec;
               resolvedTakeResolution = spec.resolution ?? effectiveNode.data.resolution;
-              submittedVideoSpec = { durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution };
-              if (options.overrides?.durationSec === undefined) updatePatch.durationSec = resolvedTakeDurationSec;
+              if (!videoReview) submittedVideoSpec = { durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution };
+              if (!videoReview && options.overrides?.durationSec === undefined) updatePatch.durationSec = resolvedTakeDurationSec;
               if (options.overrides?.resolution === undefined) updatePatch.resolution = resolvedTakeResolution;
               await beforeDispatch(submission);
             },
@@ -2897,9 +2877,10 @@ export class WorkflowExecutor {
               const { taskId, workspaceId, status, actualCostUsd } = task;
               trace.videoReceipt(event);
               const take = {
-                id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: 'opendesign-account',
+                id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: task.compatible?.providerId ?? 'opendesign-account',
                 prompt: combinedPrompt, aspectRatio, durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution,
-                mode: validationContext.mode, costUsd: actualCostUsd ?? estimatedCostUsd,
+                upscaleNeedsReview: task.compatible?.upscaleNeedsReview,
+                mode: validationContext.mode, outscale: videoReview?.outscale, costUsd: actualCostUsd ?? estimatedCostUsd,
               };
               job = this.upsertJob({ ...job, videoDispatch: undefined, videoTask: { taskId, workspaceId, status, actualCostUsd } });
               await markSuperseded();
@@ -2914,15 +2895,20 @@ export class WorkflowExecutor {
             negativePrompt: effectiveNode.data.negativePrompt,
             aspectRatio,
             resolution: resolvedTakeResolution,
+            useModelResolution: effectiveNode.data.resolution === undefined,
+            useModelDuration: effectiveNode.data.durationSec === undefined,
             durationSec,
             generateAudio: effectiveNode.data.generateAudio ?? false,
-            firstFramePath,
-            lastFramePath,
-            referenceImagePaths:
-              isTextToVideo || isLipsync || isUpscale || isExtend
-                ? []
-                : upstream.referenceImagePaths,
-            videoPath: usesVideoInput ? upstreamVideoPath : undefined,
+            frameIssue: validationContext.frameIssue,
+            firstFramePath: validationContext.videoInputs?.image,
+            lastFramePath: validationContext.videoInputs?.lastImage,
+            referenceImagePaths: validationContext.videoInputs?.referenceImages,
+            syncBinding: batchCount === 1 ? options.expectedVideoSpecs?.[nodeId]?.syncBinding : undefined,
+            videoEditInputs: validationContext.videoEditInputs,
+            references: validationContext.videoInputs?.references,
+            referenceReview: validationContext.referenceReview,
+            videoReview, outscale: videoReview ? effectiveNode.data.outscale : undefined,
+            videoPath: videoReview?.sourceHost ? effectiveNode.data.videoUpscaleUrl : validationContext.videoInputs?.video,
             audioPath: isLipsync ? upstreamAudioPath : undefined,
             mode: validationContext.mode,
             nodeMode: modeLower,
@@ -2949,15 +2935,12 @@ export class WorkflowExecutor {
             hasVideoProviderCost = true;
           }
 
-          costUsd = hasVideoProviderCost ? totalVideoCost : usedModel
+          costUsd = videoOrder || hasVideoProviderCost ? totalVideoCost : usedModel
             ? computeEstimatedCostUsd(usedModel, { durationSec }) * (batchIdx + 1) : 0;
           trace.batchCompleted(costUsd);
           trace.move('save');
           // Retain the gateway duration for asset indexing if probing fails, but never label it as measured.
-          const savedVideo = await this.saveVideoOutputs(
-            project.id,
-            canvas.id,
-            nodeId,
+          const savedVideo = await this.saveVideoOutputs(project.id, canvas.id, nodeId,
             { modelId: usedModel, prompt: combinedPrompt, durationSec: videoOrder?.take.durationSec },
             res.outputs,
           );
@@ -3222,6 +3205,7 @@ export class WorkflowExecutor {
       const extraTakes = ((updatePatch as Record<string, unknown>).__extraTakes as NodeTake[] | undefined) ?? [];
       delete (updatePatch as Record<string, unknown>).__extraTakes;
       const take: NodeTake = {
+        ...(videoOrder?.take.upscaleNeedsReview && { upscaleNeedsReview: true as const }),
         id: videoOrder?.take.id ?? `take-${randomUUID().slice(0, 6)}`,
         createdAt: new Date().toISOString(),
         modelId: usedModel,
@@ -3232,14 +3216,12 @@ export class WorkflowExecutor {
         ...(isVisualNode && resolvedTakeAspectRatio !== undefined
           ? { aspectRatio: resolvedTakeAspectRatio }
           : {}),
-        ...(isVisualNode && resolvedTakeResolution !== undefined
-          ? { resolution: resolvedTakeResolution }
-          : {}),
+        ...(isVisualNode && resolvedTakeResolution !== undefined ? { resolution: resolvedTakeResolution } : {}),
         ...(effectiveNode.type === 'image' || effectiveNode.type === 'video'
           ? {
               mode: validationContext.mode,
               outputMetadataSource: effectiveNode.type === 'video' ? videoMetadataSource : 'file' as const,
-              ...(effectiveNode.type === 'image' ? { outscale: effectiveNode.data.outscale } : {}),
+              ...(effectiveNode.type === 'image' || upscale ? { outscale: effectiveNode.data.outscale } : {}),
             }
           : {}),
         ...((effectiveNode.type === 'video' || effectiveNode.type === 'audio') &&
@@ -3247,7 +3229,7 @@ export class WorkflowExecutor {
           ? { durationSec: resolvedTakeDurationSec }
           : {}),
         prompt: combinedPrompt,
-        costUsd: videoOrder?.take.costUsd ?? (extraTakes.length > 0 && costUsd !== undefined
+        costUsd: videoOrder ? videoOrder.take.costUsd : (extraTakes.length > 0 && costUsd !== undefined
           ? Math.max(0, costUsd - extraTakes.reduce((sum, t) => sum + (t.costUsd ?? 0), 0))
           : costUsd),
         durationMs,
@@ -3289,7 +3271,7 @@ export class WorkflowExecutor {
         'completed',
         {
           ...updatePatch,
-          lastCostUsd: costUsd,
+          lastCostUsd: videoOrder ? take.costUsd : costUsd,
           lastDurationMs: durationMs,
           errorMessage: undefined,
           stale: false,
@@ -3340,7 +3322,7 @@ export class WorkflowExecutor {
         queueAhead: undefined,
         queueReason: undefined,
         message: '生成完成',
-        totalCostUsd: costUsd,
+        totalCostUsd: videoOrder && !costUsd ? videoOrder.take.costUsd : costUsd,
         finishedAt: new Date().toISOString(),
       });
 
@@ -3355,7 +3337,7 @@ export class WorkflowExecutor {
       emitGenerationFinished({
         model: usedModel ?? finalNode.data.model,
         modelProvider: finalProviderId,
-        estimatedCostUsd: finalNode.data.lastCostUsd ?? job.totalCostUsd,
+        estimatedCostUsd: job.totalCostUsd ?? finalNode.data.lastCostUsd,
         outcome: finalOutcome,
         ...(finalOutcome !== 'success' && job.error ? { error: job.error } : {}),
       });
@@ -3514,7 +3496,7 @@ export class WorkflowExecutor {
           ...(enrichedOutputs.assets ? { outputAssets: enrichedOutputs.assets } : {}),
           ...(nextTakeHistory ? { takeHistory: nextTakeHistory } : {}),
           ...(chosen.textContent !== undefined ? { outputText: chosen.textContent } : {}),
-          ...(chosen.costUsd !== undefined ? { lastCostUsd: chosen.costUsd } : {}),
+          ...(chosen.costUsd !== undefined || (existing.type === 'video' && isOpenDesignVideoTake(chosen)) ? { lastCostUsd: chosen.costUsd } : {}),
           ...(chosen.durationMs !== undefined ? { lastDurationMs: chosen.durationMs } : {}),
         };
         // Selecting a visual result must not replace the next run's settings.
@@ -3797,45 +3779,8 @@ export class WorkflowExecutor {
     targetIds?: Set<string>,
   ): CanvasNode[][] {
     const nodes = canvas.nodes.filter(n => (!targetIds || targetIds.has(n.id)) && !isWorkflowSource(canvas, n));
-    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-    const inDegree = new Map<string, number>();
-    const outgoing = new Map<string, string[]>();
-
-    for (const n of nodes) {
-      inDegree.set(n.id, 0);
-      outgoing.set(n.id, []);
-    }
-
-    for (const edge of canvas.edges) {
-      if (!nodeMap.has(edge.source) || !nodeMap.has(edge.target)) continue;
-      outgoing.get(edge.source)!.push(edge.target);
-      inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
-    }
-
-    const levels: CanvasNode[][] = [];
-    let queue = nodes.filter((n) => (inDegree.get(n.id) ?? 0) === 0);
-    let visited = 0;
-
-    while (queue.length > 0) {
-      levels.push(queue);
-      visited += queue.length;
-      const nextQueue: CanvasNode[] = [];
-      for (const n of queue) {
-        for (const targetId of outgoing.get(n.id) ?? []) {
-          const deg = (inDegree.get(targetId) ?? 1) - 1;
-          inDegree.set(targetId, deg);
-          if (deg === 0) {
-            const target = nodeMap.get(targetId);
-            if (target) nextQueue.push(target);
-          }
-        }
-      }
-      queue = nextQueue;
-    }
-
-    if (visited < nodes.length) {
-      throw new Error('Workflow graph contains a cycle; please remove circular edges');
-    }
+    const levels = workflowLevels(canvas, nodes);
+    if (!levels) throw new Error('Workflow graph contains a cycle; please remove circular edges');
     return levels;
   }
 
@@ -3855,6 +3800,10 @@ export class WorkflowExecutor {
   ): Promise<{ canvas: CanvasDocument; job: WorkflowJob }> {
     const wfStartMs = Date.now();
     const project = await this.store.getProject(projectId);
+    const workflowTracking = {
+      workId: project.id, chatId: options.tracking?.chatId, turnId: options.tracking?.turnId,
+      caller: options.tracking?.caller ?? 'ui', ctx: options.tracking?.ctx,
+    } as const;
     const initialCanvas = await this.store.getCanvas(projectId, canvasId);
     // Validate the scope before any deduplication. Never expand a missing selection.
     const scope = parseWorkflowScope(options);
@@ -3928,14 +3877,27 @@ export class WorkflowExecutor {
     }
     const scheduled = isAdaptation && !guarded && project.adaptationMeta && this.providers.reviewVideo
       ? shootingSchedule(initialCanvas, targetIds) : initialCanvas;
-    const levels = this.computeTopologicalLevels(scheduled, targetIds);
+    const dependencies = withReferenceDependencies(scheduled, project.entities);
+    const levels = this.computeTopologicalLevels(dependencies, targetIds);
+    if (options.referenceReviews?.size) {
+      const planned = new Set(levels.flat().map(n => n.id));
+      for (const node of levels.flat()) {
+        if (options.referenceReviews.has(node.id) && referencePlan(dependencies, node, planned).batched) {
+          throw new NodeValidationError('Review one output per reference node.', 'video_ref_unsupported');
+        }
+      }
+    }
+    if (levels.some(level => level.some(node => node.data.imageMask)) &&
+        (await import('../../shared/image-mask.ts')).hasPlannedMaskInput(initialCanvas, levels.flat(), project.entities)) {
+      throw new NodeValidationError('Check the source and reattach the PNG mask.');
+    }
     const totalNodes = levels.reduce((acc, lvl) => acc + lvl.length, 0);
     const requestedConcurrency = options.concurrency ?? 3;
     const concurrency = Number.isInteger(requestedConcurrency) ? Math.max(1, Math.min(4, requestedConcurrency)) : 3;
+    for (const node of levels.flat()) if (!restoreOnlyVideoOrder(project, initialCanvas, node)) requireUpscaleReview(node, options);
     const stopOnError = guarded || (options.stopOnError ?? !isAdaptation);
 
-    // A stale selection can invalidate every take. Refresh once for this run's
-    // scope, including downstream video, before charging for any upstream asset.
+    // Check downstream consent even in workflows that continue after individual errors.
     const recovering = (node: CanvasNode) => restoreOnlyVideoOrder(project, initialCanvas,
       applyNodeOverrides(node, { ...options.reviewedOverrides?.get(node.id) }));
     if (isAdaptation && totalNodes && this.providers.preflightAdaptationMedia) {
@@ -3944,7 +3906,8 @@ export class WorkflowExecutor {
       await revision.check(() => this.store.getCanvas(project.id, initialCanvas.id));
     }
 
-    if (totalNodes > 0 && stopOnError) {
+    const editSources = new Map<string, Blob>();
+    if (totalNodes > 0) {
       const planned = new Set<string>();
       const validatedNodes: CanvasNode[] = [];
       const validationContexts = new Map<string, NodeModelValidationContext>();
@@ -3952,22 +3915,23 @@ export class WorkflowExecutor {
         (_, index) => level.slice(index * concurrency, (index + 1) * concurrency)));
       for (const batch of batches) {
         for (const original of batch) {
-          if (recovering(original)) continue;
           const requested = applyNodeOverrides(original, { ...options.reviewedOverrides?.get(original.id) });
+          if (!stopOnError && requested.type !== 'video') continue;
+          if (restoreOnlyVideoOrder(project, initialCanvas, requested)) continue;
           const { node, requiredProviderId } = bindExecutionProvider(requested, options);
+          const syncBinding = options.expectedVideoSpecs?.[node.id]?.syncBinding;
+          if (!stopOnError) {
+            await this.providers.preflightSyncVideo?.(node, { mode: resolveCanvasVideoMode(initialCanvas, node),
+              requireProvider: !!requiredProviderId, syncBinding }, options.signal);
+            continue;
+          }
           try {
-            const { upstream, videoMode, firstFramePath, lastFramePath } = await this.prepareAndValidateNodeInputs(
-              project,
-              initialCanvas,
-              node,
-              planned,
-              options.signal,
-              options.canAccessProject,
-            );
+            const referenceReview = options.referenceReviews?.get(node.id);
+            const { context } = await this.prepareAndValidateNodeInputs(project, initialCanvas, node, planned,
+              options.signal, options.canAccessProject, referenceReview);
             validatedNodes.push(node);
-            const context = this.buildModelValidationContext(node, upstream, project, videoMode, firstFramePath, lastFramePath);
             if (requiredProviderId) context.requireProvider = true;
-            validationContexts.set(node.id, context);
+            validationContexts.set(node.id, { ...context, syncBinding, referenceReview });
           } catch (error) {
             if (error instanceof NodeValidationError) {
               const formatted = formatWorkflowValidationIssue(
@@ -3988,23 +3952,20 @@ export class WorkflowExecutor {
         for (const node of batch) planned.add(node.id);
       }
       try {
-        if (validatedNodes.length) await this.providers.validateMediaBindings?.(validatedNodes, options.signal, validationContexts);
+        if (validatedNodes.length) await validateBindings(this.providers, validatedNodes, options.signal, validationContexts, editSources, true);
       } catch (error) {
         if (!(error instanceof NodeValidationError) && !(error instanceof CanvasRevisionConflictError)) {
           this.tracker?.trackWorkflowRunFinished({
-            workId: project.id,
-            chatId: options.tracking?.chatId,
-            turnId: options.tracking?.turnId,
-            caller: options.tracking?.caller ?? 'ui',
+            ...workflowTracking,
             totalNodes,
             executedNodes: 0,
+            failureStage: 'preflight',
             succeededNodes: 0,
             failedNodes: 0,
             cancelledNodes: 0,
             durationMs: Date.now() - wfStartMs,
             outcome: options.signal?.aborted ? 'cancelled' : 'failure',
             error,
-            ctx: options.tracking?.ctx,
           });
         }
         throw error;
@@ -4044,10 +4005,7 @@ export class WorkflowExecutor {
         finishedAt: new Date().toISOString(),
       });
       this.tracker?.trackWorkflowRunFinished({
-        workId: project.id,
-        chatId: options.tracking?.chatId,
-        turnId: options.tracking?.turnId,
-        caller: options.tracking?.caller ?? 'ui',
+        ...workflowTracking,
         totalNodes: 0,
         executedNodes: 0,
         succeededNodes: 0,
@@ -4055,7 +4013,6 @@ export class WorkflowExecutor {
         cancelledNodes: 0,
         durationMs: Date.now() - wfStartMs,
         outcome: 'success',
-        ctx: options.tracking?.ctx,
       });
       return { canvas: initialCanvas, job };
     }
@@ -4073,7 +4030,8 @@ export class WorkflowExecutor {
     let executedNodes = 0;
     let succeededNodes = 0, failedNodes = 0, heldNodes = 0;
     let cancelledNodes = 0;
-    let firstFailureError: unknown;
+    type Failure = ReturnType<GenerationTrace['failureDetails']> & { error: unknown };
+    let firstFailure: Failure | undefined, stoppingFailure: Failure | undefined;
     let totalCostUsd = 0;
     // Parallel editors can overlap. Keep the workflow locked until the last
     // editor has attached its final asset to the canvas.
@@ -4312,14 +4270,17 @@ export class WorkflowExecutor {
             }
             preReg.startedRun = true;
           }
+          const trace = new GenerationTrace(this.tracker);
           try {
             const res = await this.runNode(
               project.id,
               initialCanvas.id,
               node.id,
               {
-                guarded,
+                guarded, editSources,
                 canAccessProject: options.canAccessProject,
+                referenceReviews: options.referenceReviews,
+                upscales: options.upscales,
                 expectedVideoSpecs: options.expectedVideoSpecs,
                 checkLogin: options.checkLogin,
                 onRejected: (_rev, failedCanvas) => {
@@ -4366,12 +4327,12 @@ export class WorkflowExecutor {
                   runScope: 'workflow',
                 },
               },
-              revision,
+              revision, trace,
             );
             executedNodes += 1;
             succeededNodes += 1;
             if (res.job.videoTask?.status === 'saved') recoveredVideos.add(res.node.id);
-            totalCostUsd += res.node.data.lastCostUsd ?? 0;
+            totalCostUsd += res.job.totalCostUsd ?? res.node.data.lastCostUsd ?? 0;
             job = this.upsertJob({
               ...job,
               progress: Math.round((succeededNodes / totalNodes) * 100),
@@ -4415,7 +4376,8 @@ export class WorkflowExecutor {
             }
             executedNodes += 1;
             failedNodes += 1;
-            if (firstFailureError === undefined) firstFailureError = reason;
+            const detail = { error: reason, ...trace.failureDetails(node.type) };
+            firstFailure ??= detail;
             const workspaceFatal = isWorkspaceFatalError(reason);
             let adaptationPauseError: Error | undefined;
             if (isAdaptation) {
@@ -4447,12 +4409,15 @@ export class WorkflowExecutor {
               if (!stopQueuedController.signal.aborted) stopQueuedController.abort(siblingStopReason);
               if (!hasPendingThrow) {
                 pendingThrow = adaptationPauseError ?? reason;
+                stoppingFailure = { ...detail, error: pendingThrow };
                 hasPendingThrow = true;
               }
             } else {
               unavailable.add(node.id);
-              if (reason instanceof VideoPendingError) unconfirmedVideo ??= reason;
-              else failures.push(`${node.data.label} · ${reason instanceof Error ? reason.message : String(reason)}`);
+              if (reason instanceof VideoPendingError) {
+                if (!unconfirmedVideo) stoppingFailure = detail;
+                unconfirmedVideo ??= reason;
+              } else failures.push(`${node.data.label} · ${reason instanceof Error ? reason.message : String(reason)}`);
             }
           } finally {
             onQueueEntered?.();
@@ -4614,10 +4579,7 @@ export class WorkflowExecutor {
             ? 'cancelled'
             : 'success';
       this.tracker?.trackWorkflowRunFinished({
-        workId: project.id,
-        chatId: options.tracking?.chatId,
-        turnId: options.tracking?.turnId,
-        caller: options.tracking?.caller ?? 'ui',
+        ...workflowTracking,
         totalNodes,
         executedNodes,
         succeededNodes,
@@ -4625,8 +4587,7 @@ export class WorkflowExecutor {
         cancelledNodes,
         durationMs: Date.now() - wfStartMs,
         outcome: wfOutcome,
-        ...(failedNodes > 0 ? { error: firstFailureError } : {}),
-        ctx: options.tracking?.ctx,
+        ...firstFailure,
       });
       return { canvas: finalCanvas, job };
     } catch (error) {
@@ -4645,10 +4606,7 @@ export class WorkflowExecutor {
       }, { failedNodes: failedNodes + heldNodes, succeededNodes, cancelledNodes });
       if (!(error instanceof NodeValidationError) && !(error instanceof CanvasRevisionConflictError)) {
         this.tracker?.trackWorkflowRunFinished({
-          workId: project.id,
-          chatId: options.tracking?.chatId,
-          turnId: options.tracking?.turnId,
-          caller: options.tracking?.caller ?? 'ui',
+          ...workflowTracking,
           totalNodes,
           executedNodes,
           succeededNodes,
@@ -4656,8 +4614,8 @@ export class WorkflowExecutor {
           cancelledNodes,
           durationMs: Date.now() - wfStartMs,
           outcome: isCancelled ? 'cancelled' : 'failure',
+          ...(stoppingFailure?.error === error ? stoppingFailure : {}),
           error,
-          ctx: options.tracking?.ctx,
         });
       }
       throw error;

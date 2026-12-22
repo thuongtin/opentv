@@ -1,3 +1,4 @@
+import { VALID_MP3_BUFFER } from '../fixtures/media.ts';
 import { pickAndSaveAccountModel } from './account-picker.ts';
 import { standaloneApiPrefix } from '../../shared/api-prefix.ts';
 import { ApiError, pollJob } from '../../web/src/api/job-poll.ts';
@@ -74,8 +75,7 @@ async function fixture(t: TestContext) {
       for await (const chunk of req) raw += chunk;
       const image = req.url.endsWith('generations');
       if (!bearer || JSON.parse(raw).model !== (image ? 'gpt-image-1' : 'tts-1')) return json({}, 400);
-      if (image) return json({ data: [{ b64_json: 'aW1hZ2U=' }] });
-      return res.end('speech');
+      return image ? json({ data: [{ b64_json: 'aW1hZ2U=' }] }) : res.end(VALID_MP3_BUFFER);
     }
     if (req.url === '/byok/chat/completions' && bearer && bearer !== 'Bearer ' + runtimeKey) {
       return json({ choices: [{ message: { content: 'compatible' } }] });
@@ -1196,7 +1196,7 @@ test('empty account media catalogs preserve configured compatible image and spee
   assert.equal(image.outputs[0].buffer.toString(), 'image');
   const speech = await providers.generateAudio({ prompt: 'Line', providerId: 'atlascloud' });
   assert.equal(speech.providerId, 'byok');
-  assert.equal(speech.outputs[0].buffer.toString(), 'speech');
+  assert.deepEqual(speech.outputs[0].buffer, VALID_MP3_BUFFER);
   await assert.rejects(providers.resolveModel(undefined, 'video'), NoAccountModelError);
   await assert.rejects(providers.resolveModel('opendesign:stale', 'image'), NoAccountModelError);
   const result = await OPENTV_MCP_TOOL_MAP.get('opentv_batch_build_workflow')!.handler({

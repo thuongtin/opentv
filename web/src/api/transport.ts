@@ -1,5 +1,3 @@
-import { readHomePlacements } from './homePlacements.ts';
-import type { Locale } from '../i18n/locale.ts';
 import { BRAND } from '../../../shared/brand.ts';
 import { productApiPrefix, type AuthFailure, type SessionAccount } from '@opendesignai/contracts';
 import { shellFetch, type ShellSdk } from '@opendesignai/shell-sdk';
@@ -95,13 +93,10 @@ async function reportFailure(host: HostedApi, failure: AuthFailure): Promise<voi
 declare const __OPENTV_MOUNTED__: boolean;
 const mountedBuild = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const standaloneFetch = (url: string, init?: RequestInit) => fetch(url, init);
-// Public CMS files live outside both API prefixes. Never route these
-// requests through the host with the user's signed-in session.
-export function fetchHomePlacements(language: Locale, signal: AbortSignal) {
-  if (typeof document !== 'undefined' && document.documentElement?.dataset?.prismOff !== undefined) {
-    return Promise.resolve(undefined);
-  }
-  return readHomePlacements(language, signal, standaloneFetch);
+
+// Public CMS files live outside both API prefixes and must never use the shell session.
+export function fetchPublicJson(url: string, signal: AbortSignal) {
+  return standaloneFetch(url, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
 }
 
 let pendingProxy: Promise<void> | undefined;

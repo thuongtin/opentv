@@ -23,6 +23,7 @@ async function workflow(t: TestContext, files: Candidate[], onView?: () => void,
   const server = createServer((req, res) => {
     req.resume();
     const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/object_info/MiniMaxH3ImageGenerate') return res.end(JSON.stringify({ MiniMaxH3ImageGenerate: {} }));
     if (url.pathname === '/view') {
       onView?.();
       const [, body, mime, status = 200] = files.find(([name]) => name === url.searchParams.get('filename'))!;

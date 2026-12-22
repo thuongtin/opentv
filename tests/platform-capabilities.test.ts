@@ -10,6 +10,7 @@ import { hostedApiPrefix, standaloneApiPrefix } from '../shared/api-prefix.ts';
 import { CURATED_MODELS, DEFAULT_MODEL_BY_MODALITY } from '../shared/model-presets.ts';
 import type { AccountStatus, ModelDescriptor } from '../shared/types.ts';
 import { accountSnapshot, createStandaloneCapabilities, type Capabilities } from '../web/src/platform/capabilities.ts';
+import { loginInProgress } from '../web/src/store/login-poll.ts';
 import { agentSelection, defaultModelChoices, modelDefaults, modelKey, nodeModelId, rememberProvider, selectTextModels, textModelOptions } from '../web/src/platform/models.ts';
 
 const signedOut: AccountStatus = {
@@ -240,6 +241,216 @@ test('OPEND-7290: Pro login resolves all four keyless presets to available works
   assert.deepEqual(state().userSettings.defaultModels, DEFAULT_MODEL_BY_MODALITY);
 });
 
+test('OPEND-7633: standalone callers share one login result, including failure, until a fresh retry', async t => {
+  const { store, timers, apiUrl } = await storeFixture(t);
+  const state = store.useAppStore.getState;
+  const first = Promise.withResolvers<Response>();
+  const hooks: string[] = [];
+  const pending = { ...signedOut, loginPending: true, loginId: 'shared' };
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === apiUrl('/account/login')) {
+      hooks.push(JSON.parse(String(init.body)).hookId);
+      return hooks.length === 1 ? first.promise : Response.json({ account: pending });
+    }
+    if (url.startsWith(apiUrl('/models'))) return Response.json({ models: [] });
+    if (url.startsWith(apiUrl('/account/status'))) {
+      return Response.json({ account: { ...signedOut, loginError: 'runtime', loginCreateFailed: true } });
+    }
+    throw new Error('Unexpected request');
+  });
+  const a = state().loginOpenDesign({ hookId: 'sidebar_signin' });
+  const b = state().loginOpenDesign({ hookId: 'canvas_avatar_signin' });
+  first.resolve(Response.json({}, { status: 503 }));
+  assert.deepEqual(await Promise.all([a, b]), [false, false]);
+  assert.deepEqual(hooks, ['sidebar_signin']);
+  assert.equal(await state().retryLogin(), true);
+  assert.equal(await state().loginOpenDesign(), true);
+  assert.deepEqual(hooks, ['sidebar_signin', 'sidebar_signin']);
+  assert.equal(timers.length, 1);
+  await timers.pop()!();
+  assert.equal(state().loginNotice, 'create_failed');
+  assert.equal(state().loginPolling, false);
+  assert.equal(await state().retryLogin(), true);
+  assert.equal(hooks.length, 3);
+});
+
+for (const restart of [false, true]) for (const stillPending of [false, true]) {
+  const scenario = stillPending ? 'returns the same pending login ID' : 'clears the login ID';
+  test(`OPEND-7633: cancelLogin(${restart}) survives a refresh that ${scenario}`, async t => {
+    const { store, apiUrl } = await storeFixture(t);
+    const state = store.useAppStore.getState;
+    const cancel = Promise.withResolvers<Response>();
+    const refreshed = stillPending ? { ...signedOut, loginPending: true, loginId: '1' } : signedOut;
+    let logins = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url === apiUrl('/account/login')) {
+        return Response.json({ account: { ...signedOut, loginPending: true, loginId: String(++logins) } });
+      }
+      if (url === apiUrl('/account/login/cancel')) return cancel.promise;
+      if (url.startsWith(apiUrl('/account/status'))) return Response.json({ account: refreshed });
+      if (url.startsWith(apiUrl('/models'))) return Response.json({ models: [] });
+      throw new Error('Unexpected request');
+    });
+    assert.equal(await state().loginOpenDesign(), true);
+    assert.equal(state().accountStatus.loginId, '1');
+    const cancelling = state().cancelLogin(restart);
+    assert.equal(state().loginNotice, 'starting');
+    assert.equal(state().loginPolling, false);
+    await state().refreshAccount(true, { skipModels: true });
+    assert.equal(state().accountStatus.loginId, stillPending ? '1' : undefined);
+    assert.equal(state().loginPolling, stillPending);
+    cancel.resolve(Response.json({}));
+    await cancelling;
+    if (!restart) {
+      assert.equal(state().loginNotice, 'cancelled');
+      assert.equal(state().loginPolling, false);
+      assert.equal(loginInProgress(state()), false);
+      assert.equal(logins, 1);
+      assert.equal(await state().retryLogin(), true);
+    }
+    assert.equal(logins, 2);
+    assert.equal(state().loginNotice, 'pending');
+    assert.equal(state().accountStatus.loginId, '2');
+    assert.equal(state().loginPolling, true);
+  });
+}
+
+for (const [outcome, restart, failed, latest] of [
+  ['cancelled', false, false, signedOut],
+  ['restart', true, false, signedOut],
+  ['network_error', true, true, signedOut],
+  ['signed in', true, false, signedIn],
+  ['replacement', true, false, { ...signedOut, loginPending: true, loginId: 'external' }],
+  ['replacement on failure', true, true, { ...signedOut, loginPending: true, loginId: 'external' }],
+] as const) {
+  test(`OPEND-7633: cancellation after two refreshes (${outcome})`, async t => {
+    const { store, apiUrl } = await storeFixture(t);
+    const state = store.useAppStore.getState;
+    const cancel = Promise.withResolvers<Response>();
+    const pending = { ...signedOut, loginPending: true, loginId: '1' };
+    let logins = 0;
+    let checks = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url === apiUrl('/account/login')) {
+        return Response.json({ account: { ...pending, loginId: String(++logins) } });
+      }
+      if (url === apiUrl('/account/login/cancel')) return cancel.promise;
+      if (url.startsWith(apiUrl('/account/status'))) return Response.json({ account: ++checks === 1 ? pending : latest });
+      if (url.startsWith(apiUrl('/models'))) return Response.json({ models: [] });
+      throw new Error('Unexpected request');
+    });
+    assert.equal(await state().loginOpenDesign(), true);
+    const cancelling = state().cancelLogin(restart);
+    assert.equal(state().loginPolling, false);
+    await state().refreshAccount(true, { skipModels: true });
+    assert.equal(state().loginPolling, true);
+    assert.equal(state().loginNotice, 'pending');
+    await state().refreshAccount(true, { skipModels: true });
+    assert.equal(state().accountStatus.loginId, latest.loginId);
+    if (failed) cancel.reject(new TypeError('offline'));
+    else cancel.resolve(Response.json({}));
+    await cancelling;
+    if (failed) await new Promise(resolve => setImmediate(resolve));
+
+    if (latest.loginPending || latest.signedIn) {
+      assert.equal(logins, 1);
+      assert.equal(checks, 2);
+      assert.equal(state().accountStatus.loginId, latest.loginId);
+      assert.equal(state().accountStatus.signedIn, latest.signedIn);
+      assert.equal(state().loginNotice, latest.signedIn ? undefined : 'pending');
+      assert.equal(state().loginPolling, !latest.signedIn);
+      return;
+    }
+    if (!restart || failed) {
+      assert.equal(state().loginNotice, failed ? 'network_error' : 'cancelled');
+      assert.equal(state().loginPolling, false);
+      assert.equal(loginInProgress(state()), false);
+      assert.equal(logins, 1);
+      assert.equal(await state().retryLogin(), true);
+    }
+    assert.equal(logins, 2);
+    assert.equal(state().accountStatus.loginId, '2');
+    assert.equal(state().loginNotice, 'pending');
+    assert.equal(state().loginPolling, true);
+  });
+}
+
+for (const outcome of ['cancelled', 'network_error'] as const) {
+  test(`OPEND-7633: a restarted poll cannot outlive cancellation (${outcome})`, async t => {
+    const { store, timers, apiUrl } = await storeFixture(t);
+    const state = store.useAppStore.getState;
+    const pending = { ...signedOut, loginPending: true, loginId: 'old', authUrl: 'https://open-design.ai/mock' };
+    const cancel = Promise.withResolvers<Response>();
+    const poll = Promise.withResolvers<Response>();
+    const recovery = Promise.withResolvers<Response>();
+    let checks = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url === apiUrl('/account/login')) return Response.json({ account: pending });
+      if (url === apiUrl('/account/login/cancel')) return cancel.promise;
+      if (url.startsWith(apiUrl('/account/status'))) {
+        if (++checks === 1) return Response.json({ account: pending });
+        return checks === 2 ? poll.promise : recovery.promise;
+      }
+      if (url.startsWith(apiUrl('/models'))) return Response.json({ models: [] });
+      throw new Error('Unexpected request');
+    });
+    assert.equal(await state().loginOpenDesign(), true);
+    const cancelling = state().cancelLogin();
+    assert.equal(state().loginPolling, false);
+    await state().refreshAccount(true, { skipModels: true });
+    assert.equal(state().loginPolling, true);
+    const polling = timers.pop()!();
+    assert.equal(checks, 2);
+
+    if (outcome === 'cancelled') cancel.resolve(Response.json({}));
+    else cancel.reject(new TypeError('offline'));
+    await cancelling;
+    assert.equal(state().loginNotice, outcome);
+    assert.equal(state().loginPolling, false);
+    if (outcome === 'network_error') {
+      assert.equal(checks, 3);
+      recovery.resolve(Response.json({ account: signedOut }));
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    poll.resolve(Response.json({ account: pending }));
+    await polling;
+    assert.equal(state().loginNotice, outcome);
+    assert.equal(loginInProgress(state()), false);
+    assert.equal(state().accountStatus.loginId, undefined);
+    assert.equal(state().accountStatus.authUrl, undefined);
+  });
+}
+
+test('OPEND-7633: a refresh superseding the sign-in snapshot releases the busy state', async t => {
+  const { store, apiUrl, storage } = await storeFixture(t);
+  const state = store.useAppStore.getState;
+  let logins = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === apiUrl('/account/login')) {
+      return Response.json({ account: ++logins === 1 ? signedIn : { ...signedOut, loginPending: true, loginId: 'retry' } });
+    }
+    if (url.startsWith(apiUrl('/account/status'))) return Response.json({ account: signedOut });
+    if (url.startsWith(apiUrl('/models'))) return Response.json({ models: [] });
+    throw new Error('Unexpected request');
+  });
+  // Schedule the refresh after login succeeds, at the await in snapshotFor.
+  let refresh: Promise<unknown> | undefined;
+  t.mock.method(storage, 'set', (key: string) => {
+    if (key === store.ACCOUNT_CHANGE_KEY) {
+      queueMicrotask(() => { refresh = state().refreshAccount(true, { skipModels: true }); });
+    }
+  });
+  assert.equal(await state().loginOpenDesign(), true);
+  assert.ok(refresh);
+  await refresh;
+  assert.equal(state().accountStatus.loginId, undefined);
+  assert.equal(state().loginNotice, undefined);
+  assert.equal(loginInProgress(state()), false);
+  assert.equal(await state().loginOpenDesign(), true);
+  assert.equal(logins, 2);
+  assert.equal(state().loginNotice, 'pending');
+});
+
 test('web sign-in only opens a fallback once for the login started in this tab', async t => {
   const { store, timers, apiUrl } = await storeFixture(t);
   const opened: string[] = [];
@@ -262,6 +473,10 @@ test('web sign-in only opens a fallback once for the login started in this tab',
   assert.equal(state().accountStatus.loginId, 'other-tab');
   assert.deepEqual(opened, []);
 
+  await state().loginOpenDesign();
+  assert.equal(state().accountStatus.loginId, 'other-tab');
+  account = { ...signedOut, loginError: 'cancelled' };
+  await timers.pop()!();
   account = { ...pending, loginId: 'retry' };
   await state().loginOpenDesign();
   assert.deepEqual(opened, []);

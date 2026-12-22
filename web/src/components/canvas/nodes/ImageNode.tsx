@@ -81,7 +81,10 @@ export const ImageNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   };
 
   const applyQuickMode = (mode: 'image-to-image' | 'upscale') => {
+    const state = useAppStore.getState();
+    const project = state.getActiveProject();
     const patch = resolveNodeModeSwitchPatch({
+      nodeId: id, canvas: state.getActiveCanvas(), entities: project?.entities, projectAspectRatio: project?.aspectRatio,
       nodeType: 'image',
       nodeData,
       modeId: mode,

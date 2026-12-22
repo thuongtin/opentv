@@ -43,3 +43,11 @@
 .otv-run-row[data-state="blocked"] .otv-run-row-title span {
   color: var(--otv-warning);
 }
+
+.otv-run-retry {
+  display: flex;
+  align-items: baseline;
+  gap: var(--od-space-8);
+  color: var(--otv-warning);
+  cursor: pointer;
+}

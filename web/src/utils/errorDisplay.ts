@@ -1,5 +1,7 @@
 import { uiEnglish } from '../../../shared/node-validation-locale.ts';
-import { localH3WeightMessage } from '../../../shared/media-limit.ts';
+import { localizeWorkflowSummary } from '../i18n/workflow-failure.ts';
+import { localImageMessage } from '../i18n/local-image.ts';
+import { extractRequiredCredits, localH3WeightMessage, requiredCreditsLabel } from '../../../shared/media-limit.ts';
 import type { TranslationDict } from '../i18n/index.ts';
 import { DISPLAY_NAMES } from '../../../shared/brand.ts';
 import { contentPolicyCategory } from '../../../shared/content-policy.ts';
@@ -41,13 +43,7 @@ export interface FormatUserErrorOptions {
   context?: 'node' | 'agent' | 'toast' | 'general';
 }
 
-export function extractRequiredCredits(message?: string | null): number | undefined {
-  if (!message) return undefined;
-  const match = /required\s+credits\s*[:=]\s*(\d+)/i.exec(message);
-  if (!match) return undefined;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
+export { extractRequiredCredits };
 
 export function humanizeVideoDownloadErrorForAdaptation(raw: string): string | undefined {
   if (!isOpenDesignVideoDownloadError(raw)) return undefined;
@@ -203,8 +199,8 @@ export function formatUserError(
   opts?: FormatUserErrorOptions,
 ): string {
   const isZh = locale === 'zh-CN';
-  const raw = extractRawMessage(input);
-  const weights = localH3WeightMessage(raw, isZh);
+  const raw = localizeWorkflowSummary(extractRawMessage(input), locale);
+  const weights = localImageMessage(raw, locale) ?? localH3WeightMessage(raw, isZh);
   if (weights) return weights;
   const context = opts?.context ?? 'general';
 
@@ -224,7 +220,11 @@ export function formatUserError(
   }
 
   if (opts?.errorCode) {
-    return formatByErrorCode(opts.errorCode, raw, isZh);
+    return formatByErrorCode(opts.errorCode, context === 'agent' ? '' : raw, isZh);
+  }
+
+  if (context === 'agent' && requiredCreditsLabel.test(raw)) {
+    return formatByErrorCode('insufficient_balance', '', isZh);
   }
 
   if (!raw) {

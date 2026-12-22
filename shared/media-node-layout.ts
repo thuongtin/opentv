@@ -31,6 +31,14 @@ function isPositiveFinite(value: unknown): value is number {
 
 export function getMediaNodeDimensions(aspectRatio?: AspectRatio): { width: number; cssAspect: string } {
   switch (aspectRatio) {
+    case '9:21':
+    case '1:2':
+    case '2:1':
+    case '5:4':
+    case '4:5': {
+      const [w, h] = aspectRatio.split(':').map(Number);
+      return { width: getNodeWidthForAspect(w, h), cssAspect: `${w} / ${h}` };
+    }
     case '21:9':
       return { width: 368, cssAspect: '21 / 9' };
     case '2.39:1':

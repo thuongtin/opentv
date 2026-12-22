@@ -1,3 +1,4 @@
+import { LoginButton } from '../components/common/LoginButton';
 import { usePricingSurface } from '../store/usePricingSurface';
 import { usePricingImpression } from '../tracking/usePricingImpression';
 import { MembershipView } from '../components/billing/MembershipView';
@@ -317,13 +318,13 @@ export default function PricingPage() {
     </div>
     {signedIn && warning && <div className="tv-warning" role="status" ref={accountNotice}>
       {failure?.source === 'login' ? t.loginFailed : t[warning]}
-      {warning === 'expired' && <Button type="button" variant="plain" disabled={busy}
+      {warning === 'expired' && <LoginButton type="button" variant="plain" disabled={busy}
         onClick={async () => {
           focusWallet();
           setFailure(undefined);
           const reason = await signIn('login');
           if (reason) setFailure({ source: 'login', reason });
-        }}>{pending === 'login' ? t.openingLogin : t.loginAgain}</Button>}
+        }}>{t.loginAgain}</LoginButton>}
     </div>}
     {!nativeExternal && pendingValid && pendingRecharge && (
       <div className="tv-resume-banner" role="status" data-testid="pricing-resume-banner">

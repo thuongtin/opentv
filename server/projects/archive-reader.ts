@@ -7,7 +7,7 @@ import { Transform } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import { crc32 } from 'node:zlib';
-import { fromBufferPromise, openPromise, type Entry, type ZipFile } from 'yauzl';
+import type { Entry, ZipFile } from 'yauzl';
 
 export { MAX_ARCHIVE_BYTES };
 const MAX_METADATA_BYTES = 32 * 1024 * 1024;
@@ -24,11 +24,12 @@ export async function withArchive<T>(source: Buffer | string, read: (zip: ZipFil
   const size = typeof source === 'string' ? (await stat(source)).size : source.length;
   if (!size) throw new Error('Archive buffer is empty');
   if (size > MAX_ARCHIVE_BYTES) throw new Error('Archive exceeds maximum allowed size');
+  const { default: yauzl } = await import('yauzl');
   // yauzl normalizes Windows separators before checking absolute paths and "..".
   const options = { autoClose: false, strictFileNames: false };
   const zip = typeof source === 'string'
-    ? await openPromise(source, options)
-    : await fromBufferPromise(source, options);
+    ? await yauzl.openPromise(source, options)
+    : await yauzl.fromBufferPromise(source, options);
   try {
     return await read(zip);
   } finally {

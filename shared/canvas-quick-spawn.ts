@@ -1,3 +1,4 @@
+import referenceLabels from './reference-labels.json' with { type: 'json' };
 import type { NodeType } from './types.ts';
 import {
   NODE_CONNECTION_WHITELIST,
@@ -457,6 +458,11 @@ export function getQuickSpawnOptions(
           targetHandle: 'video',
         },
         {
+          id: 'down-reference-video', nodeType: 'video', mode: 'reference-to-video',
+          ...referenceLabels.mode, ...referenceLabels.videoInput,
+          channel: 'video', sourceHandle, targetHandle: 'ref_video',
+        },
+        {
           id: 'down-video-lipsync',
           nodeType: 'video',
           mode: 'lipsync',
@@ -518,6 +524,11 @@ export function getQuickSpawnOptions(
       ];
     case 'audio':
       return [
+        {
+          id: 'down-reference-audio', nodeType: 'video', mode: 'reference-to-video',
+          ...referenceLabels.mode, ...referenceLabels.audioInput,
+          channel: 'audio', sourceHandle, targetHandle: 'ref_audio',
+        },
         {
           id: 'down-video-lipsync-audio',
           nodeType: 'video',

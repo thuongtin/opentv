@@ -1,0 +1,72 @@
+import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
+import { NodeValidationError } from '../../shared/node-validation.ts';
+import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
+import { validateProviderMediaInput } from '../media/validate-media.ts';
+import type { VideoEditInputs } from '../workflows/execution-provider.ts';
+import type { explicitFrameIssue } from '../../shared/video-frames.ts';
+import type { BeforeVideoDispatch, VideoQueueStateEvent } from './opendesign.ts';
+import type { VideoReceipt } from './media-recovery.ts';
+
+export interface VideoGenerationRequest {
+  videoReview?: import('../../shared/video-upscale.ts').VideoUpscaleReview;
+  outscale?: number;
+  syncBinding?: string;
+  references?: import('../../shared/video-references.ts').VideoReferences;
+  referenceReview?: import('../../shared/video-references.ts').ReferenceReview;
+  useModelResolution?: boolean;
+  useModelDuration?: boolean;
+  beforeDispatch?: BeforeVideoDispatch;
+  onDispatchRejected?: () => void;
+  onTerminalError?: (error: unknown) => void;
+  onQueueState?: (state: VideoQueueStateEvent) => Promise<void> | void;
+  requiredProviderId?: string;
+  onReceipt?: (receipt: VideoReceipt) => Promise<void>;
+  model?: string;
+  mode?: string;
+  nodeMode?: string;
+  videoEditInputs?: VideoEditInputs;
+  providerId?: string;
+  prompt: string;
+  image?: string | Buffer;
+  frameIssue?: ReturnType<typeof explicitFrameIssue>;
+  lastImage?: string | Buffer;
+  referenceImages?: Array<string | Buffer>;
+  video?: string | Buffer;
+  audio?: string | Buffer;
+  duration?: number;
+  resolution?: string;
+  aspectRatio?: string;
+  generateAudio?: boolean;
+  extraParams?: Record<string, unknown>;
+  saveToPath?: string;
+  idempotencyKey?: string;
+  queueTicket?: number;
+  queueMaxConcurrency?: number;
+  queueAbortSignal?: AbortSignal;
+  onQueueEntered?: () => void;
+  onProgress?: (status: string) => void | Promise<void>;
+  onProgressUpdate?: (progress: number, message?: string) => void;
+  signal?: AbortSignal;
+}
+
+export async function validateVideoRequest(model: ModelDescriptor, provider: ProviderConfig, req: VideoGenerationRequest,
+  edit: boolean, currentKey: () => Promise<string | undefined>): Promise<BeforeVideoDispatch | undefined> {
+  const selfContained = referenceProtocol(model.compatible?.protocol);
+  if (selfContained || req.referenceReview || hasReferenceMedia(req.references)) {
+    const { checkReferenceReview } = await import('./reference-inputs.ts');
+    checkReferenceReview(model, provider, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
+  }
+  if (!edit) {
+    if (req.image) await validateProviderMediaInput(req.image, 'image', { signal: req.signal });
+    if (req.lastImage) await validateProviderMediaInput(req.lastImage, 'image', { signal: req.signal });
+    for (const ref of req.referenceImages ?? []) await validateProviderMediaInput(ref, 'image', { signal: req.signal, selfContained });
+    if (req.video) await validateProviderMediaInput(req.video, 'video', { signal: req.signal });
+    if (req.audio) await validateProviderMediaInput(req.audio, 'audio', { signal: req.signal });
+  }
+
+  if (!req.referenceReview) return req.beforeDispatch;
+  return async (submission, spec) => {
+    if (await currentKey() !== provider.apiKey?.trim()) throw new NodeValidationError('Review the destination again.');
+    await req.beforeDispatch?.(submission, spec);
+  };
+}

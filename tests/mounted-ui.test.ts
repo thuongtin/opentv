@@ -117,6 +117,65 @@ test('mounted UI isolates slots, portals, animations and stage loading', {
   assert.equal(await page.$eval('.otv-stage3d-wrap .otv-node', el => getComputedStyle(el).width), '380px');
   const loaded = await page.$eval('.otv-node', el => el.getBoundingClientRect().height);
   assert.ok(loaded > 160 && placeholder > 160, `Stage should render cleanly (${placeholder} -> ${loaded})`);
+  await page.evaluate('window.showCanvas()');
+  await page.waitForSelector('.react-flow__node[data-id="first"]');
+  const keys = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    document.addEventListener('keydown', e => seen.push('document:' + e.key));
+    window.addEventListener('keydown', e => seen.push('window:' + e.key));
+    return seen;
+  });
+  const selected = '.react-flow__node.selected[data-id="first"]';
+  await t.test('deletion bubbles with no selection or with focus in the shell', async () => {
+    await page.focus('[data-testid="select"]');
+    await page.keyboard.press('Backspace');
+    await page.evaluate('window.selectFirst()');
+    await page.waitForSelector(selected);
+    await page.focus('[data-od-header-slot] button');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Backspace');
+    assert.deepEqual(await page.evaluate('window.deleted'), []);
+    assert.deepEqual(await keys.jsonValue(), [
+      'document:Backspace', 'window:Backspace', 'document:Delete', 'window:Delete',
+      'document:Backspace', 'window:Backspace',
+    ]);
+  });
+  await t.test('shell dialogs and product portals block deletion while a shell listbox does not', async () => {
+    const menu = await page.evaluateHandle(() => {
+      const list = document.createElement('div');
+      list.setAttribute('role', 'listbox');
+      document.querySelector('[data-od-header-slot]')!.append(list);
+      const menu = document.createElement('div');
+      menu.setAttribute('role', 'menu');
+      document.querySelector('[data-opentv-portals]')!.append(menu);
+      return menu;
+    });
+    await page.focus(selected);
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await page.evaluate('window.deleted'), []);
+    await menu.evaluate(el => el.remove());
+    for (const kind of ['dialog', 'alertdialog', 'aria-modal', 'native']) {
+      const modal = await page.evaluateHandle((name): HTMLElement => {
+        const el = document.createElement(name === 'native' ? 'dialog' : 'div');
+        if (el instanceof HTMLDialogElement) el.open = true;
+        else if (name === 'aria-modal') el.setAttribute('aria-modal', 'true');
+        else el.setAttribute('role', name);
+        document.body.append(el);
+        return el;
+      }, kind);
+      await page.$eval(selected, el => (el as HTMLElement).blur());
+      assert.ok(await page.evaluate(() => document.activeElement === document.body));
+      await page.keyboard.press('Delete');
+      await page.focus(selected);
+      assert.ok(await page.$eval(selected, el => el === document.activeElement));
+      await page.keyboard.press('Backspace');
+      assert.deepEqual(await page.evaluate('window.deleted'), [], kind);
+      await modal.evaluate(el => { el.hidden = true; });
+    }
+    await page.keyboard.press('Delete');
+    await page.waitForFunction('window.deleted.length > 0');
+    assert.deepEqual(await page.evaluate('window.deleted'), ['first']);
+  });
   await page.evaluate('window.dispose()');
   assert.equal(await page.$('#otv-stage3d-node-styles'), null);
   assert.deepEqual(errors, []);

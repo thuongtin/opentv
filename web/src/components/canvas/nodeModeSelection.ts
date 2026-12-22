@@ -1,3 +1,7 @@
+import { videoUpscaleProtocol } from '../../../../shared/video-upscale.ts';
+import { syncDestination } from '../../../../shared/sync-lipsync.ts';
+import { autoModelMessage, videoSwitchMessages } from '../../i18n/generation-modes.ts';
+import { reconcileDockSelection } from './dockSpecChoices.ts';
 import { atlasUpscaler } from '../../../../shared/atlas-upscaler.ts';
 import {
   isModelAvailable,
@@ -16,6 +20,7 @@ import {
 } from '../../../../shared/node-validation.ts';
 import type {
   AccountStatus,
+  AspectRatio, StoryEntity,
   CanvasDocument,
   CanvasNode,
   CanvasNodeData,
@@ -27,6 +32,10 @@ import type {
 export interface ResolveNodeModeSwitchInput {
   nodeType: NodeType;
   nodeData: CanvasNodeData;
+  nodeId?: string;
+  canvas?: CanvasDocument;
+  entities?: StoryEntity[];
+  projectAspectRatio?: AspectRatio;
   modeId: string;
   models: readonly ModelDescriptor[];
   providers: readonly ProviderConfig[];
@@ -104,6 +113,16 @@ export function isModelReadyForCurrentAccount(
 
 const STRICT_VIDEO_TASK_MODES = new Set(['video-extend', 'lipsync', 'upscale']);
 
+export function lipsyncModel(provider: ProviderConfig, data: Pick<CanvasNodeData, 'model' | 'providerId' | 'takeHistory'>, models: readonly ModelDescriptor[]) {
+  if (!provider.enabled || !(provider.hasApiKey || provider.apiKey?.trim())) return;
+  const options = models.filter(m => m.providerId === provider.id && m.modality === 'video' &&
+    isModelAvailable(m) && modelSupportsMode(m, 'video', 'lipsync') &&
+    (provider.kind === 'atlascloud' || syncDestination(provider, m)));
+  const last = data.takeHistory?.findLast(take => take.providerId === provider.id && take.mode === 'lipsync');
+  return options.find(m => m.id === data.model && data.providerId === provider.id) ??
+    options.find(m => m.id === last?.modelId) ?? options[0];
+}
+
 export function isStrictVideoTaskMode(mode?: string): boolean {
   if (!mode) return false;
   return STRICT_VIDEO_TASK_MODES.has(normalizeVideoMode(mode));
@@ -144,27 +163,7 @@ export function countNodeMediaInputs(
   return { imageCount, videoCount, audioCount };
 }
 
-const GENERATION_MODE_LABELS: Record<string, { zh: string; en: string }> = {
-  'text-to-video': { zh: '文生视频', en: 'Text to Video' },
-  'image-to-video': { zh: '首帧生视频', en: 'First Frame' },
-  'first-last-frame': { zh: '首尾帧', en: 'First & Last' },
-  'reference-to-video': { zh: '全能参考', en: 'Reference' },
-  'video-to-video': { zh: '视频编辑', en: 'Video Edit' },
-  'video-extend': { zh: '视频续写', en: 'Extend' },
-  lipsync: { zh: '唇形同步', en: 'Lip-Sync' },
-  upscale: { zh: '高清放大', en: 'Upscale' },
-  'text-to-image': { zh: '文生图', en: 'Text to Image' },
-  'image-to-image': { zh: '参考编辑', en: 'Image Edit' },
-  'text-to-speech': { zh: '语音配音', en: 'Voiceover' },
-  'text-to-sfx': { zh: '场景音效', en: 'SFX' },
-  'text-to-music': { zh: '背景音乐', en: 'BGM' },
-};
-
-export function getGenerationModeLabel(modeId: string, isZh: boolean): string {
-  const entry = GENERATION_MODE_LABELS[modeId];
-  if (entry) return isZh ? entry.zh : entry.en;
-  return modeId;
-}
+export { getGenerationModeLabel } from '../../i18n/generation-modes.ts';
 
 export interface VideoModelSelectionPlan {
   compatible: boolean;
@@ -275,56 +274,9 @@ export function resolveVideoModelSelectionPlan({
     ) ??
     (model.supportedModes?.[0] ? normalizeVideoMode(model.supportedModes[0]) : currentMode);
 
-  const currentLabel = getGenerationModeLabel(currentMode, isZh);
-  const targetLabel = getGenerationModeLabel(targetMode, isZh);
-  const switchActionLabel = isZh ? `切为${targetLabel}` : `Use ${targetLabel}`;
-
-  let incompatibilityNote: string;
-  let toastMessage: string;
-
-  if (targetMode === 'image-to-video' && media.imageCount === 1) {
-    incompatibilityNote = isZh
-      ? `不支持${currentLabel}，可将当前图片用作首帧`
-      : `${currentLabel} unsupported; uses current image as first frame`;
-    toastMessage = isZh
-      ? `已切换至 ${model.displayName} 并改为「${targetLabel}」，当前图片已作为首帧`
-      : `Switched to ${model.displayName} (${targetLabel}); current image is now the first frame`;
-  } else if (targetMode === 'image-to-video' && media.imageCount >= 2) {
-    incompatibilityNote = isZh
-      ? `不支持${currentLabel}，仅支持单张首帧`
-      : `${currentLabel} unsupported; supports a single first frame`;
-    toastMessage = isZh
-      ? `已切换至 ${model.displayName} 并改为「${targetLabel}」，首张图片已作为首帧`
-      : `Switched to ${model.displayName} (${targetLabel}); first image assigned as first frame`;
-  } else if (targetMode === 'first-last-frame' && media.imageCount >= 2) {
-    incompatibilityNote = isZh
-      ? `不支持${currentLabel}，可将当前图片用作首尾帧`
-      : `${currentLabel} unsupported; uses current images as first & last frames`;
-    toastMessage = isZh
-      ? `已切换至 ${model.displayName} 并改为「${targetLabel}」，已按顺序分配首尾帧`
-      : `Switched to ${model.displayName} (${targetLabel}); images assigned in order`;
-  } else if (targetMode === 'first-last-frame' && media.imageCount === 1) {
-    incompatibilityNote = isZh
-      ? `不支持${currentLabel}，当前图片作首帧（需补尾帧）`
-      : `${currentLabel} unsupported; sets current image as first frame (add last frame)`;
-    toastMessage = isZh
-      ? `已切换至 ${model.displayName} 并改为「${targetLabel}」，当前图片已作为首帧`
-      : `Switched to ${model.displayName} (${targetLabel}); current image set as first frame`;
-  } else if (targetMode === 'text-to-video' && (media.imageCount > 0 || media.videoCount > 0)) {
-    incompatibilityNote = isZh
-      ? `不支持${currentLabel}，切为文生视频后将不使用当前素材`
-      : `${currentLabel} unsupported; Text to Video ignores current media`;
-    toastMessage = isZh
-      ? `已切换至 ${model.displayName} 并改为「${targetLabel}」，当前素材不会参与生成`
-      : `Switched to ${model.displayName} (${targetLabel}); connected media will not be used`;
-  } else {
-    incompatibilityNote = isZh
-      ? `不支持${currentLabel}，需切换为${targetLabel}`
-      : `${currentLabel} unsupported; requires ${targetLabel}`;
-    toastMessage = isZh
-      ? `已切换至 ${model.displayName} 并改为「${targetLabel}」`
-      : `Switched to ${model.displayName} (${targetLabel})`;
-  }
+  const { incompatibilityNote, switchActionLabel, toastMessage } = videoSwitchMessages(
+    currentMode, targetMode, model.displayName, media, isZh,
+  );
 
   return {
     compatible: false,
@@ -372,21 +324,14 @@ export function buildModeSwitchAutoModelToast({
   );
   const prevName = previousModel?.displayName ?? previousModelId;
   const nextName = nextModel?.displayName ?? nextModelId;
-  const modeLabel = getGenerationModeLabel(normalizedMode, isZh);
-
-  if (previousModel && modelSupportsMode(previousModel, nodeType, normalizedMode)) {
-    return isZh
-      ? `已切换到「${modeLabel}」并匹配可用模型 ${nextName}`
-      : `Switched to ${modeLabel} with ${nextName}`;
-  }
-  return isZh
-    ? `「${prevName}」不支持${modeLabel}，已自动切换至 ${nextName}`
-    : `"${prevName}" does not support ${modeLabel}; switched to ${nextName}`;
+  const supported = !!previousModel && modelSupportsMode(previousModel, nodeType, normalizedMode);
+  return autoModelMessage(normalizedMode, prevName, nextName, supported, isZh);
 }
 
 export function resolveNodeModeSwitchPatch({
   nodeType,
   nodeData,
+  nodeId, canvas, entities, projectAspectRatio,
   modeId,
   models,
   providers,
@@ -446,24 +391,55 @@ export function resolveNodeModeSwitchPatch({
     const targetMode =
       nodeType === 'image' ? normalizeImageMode(modeId) : normalizeVideoMode(modeId);
     const patch: Partial<CanvasNodeData> = { mode: targetMode };
+    let targetModel: ModelDescriptor | undefined;
+    if (nodeType === 'video' && targetMode === 'lipsync' && nodeData.providerId) {
+      const provider = providers.find(p => p.id === nodeData.providerId);
+      targetModel = provider && lipsyncModel(provider, nodeData, models);
+      if (targetModel) {
+        patch.model = targetModel.id;
+        patch.providerId = targetModel.providerId;
+      }
+    }
 
     const currentModel = findCurrentModelForNode(modality, nodeData, models);
     const modalityModels = models.filter((m) => m.modality === modality);
+    let sameChannel: ModelDescriptor | undefined;
+    const pinned = providers.find(p => p.id === (nodeData.providerId || currentModel?.providerId));
+    if (nodeType === 'video' && pinned && (pinned.kind === 'openai-compatible' || pinned.kind === 'runway') &&
+        (targetMode === 'upscale' || videoUpscaleProtocol(nodeData.model))) {
+      const candidates = modalityModels.filter(m => m.providerId === pinned.id && pinned.enabled &&
+        (pinned.hasApiKey || pinned.apiKey?.trim()) && isModelAvailable(m) && modelSupportsMode(m, 'video', targetMode));
+      const prior = nodeData.takeHistory?.findLast(t => t.providerId === pinned.id && candidates.some(m => m.id === t.modelId));
+      sameChannel = candidates.find(m => m.id === nodeData.model) ?? candidates.find(m => m.id === prior?.modelId) ?? candidates[0];
+      if (!sameChannel && targetMode === 'upscale') return patch;
+    }
     const atlasHasKey = hasAtlasCloudApiKey(providers);
     const odEnabled = Boolean(
       accountStatus?.signedIn &&
         providers.some((p) => p.kind === 'opendesign-account' && p.enabled),
     );
+    const scoped = modality === 'video' && (targetMode === 'reference-to-video' ||
+      normalizeVideoMode(nodeData.mode) === 'reference-to-video') && nodeData.providerId &&
+      providers.find(p => p.id === nodeData.providerId && p.kind === 'openai-compatible');
     const preferOpenDesign =
       odEnabled && (!atlasHasKey || currentModel?.providerKind === 'opendesign-account');
 
-    let targetModel =
-      currentModel &&
+    targetModel ??= sameChannel ?? (currentModel &&
       isModelReadyForCurrentAccount(currentModel, providers, accountStatus) &&
       modelSupportsMode(currentModel, modality, targetMode)
         ? currentModel
-        : undefined;
+        : undefined);
+    if (sameChannel && targetModel === sameChannel) Object.assign(patch, { model: sameChannel.id, providerId: sameChannel.providerId });
 
+    if (scoped && (!targetModel || targetModel.providerId !== scoped.id)) {
+      const candidates = modalityModels.filter(m => m.providerId === scoped.id && scoped.enabled && (scoped.hasApiKey || scoped.apiKey) &&
+        isModelReadyForCurrentAccount(m, providers, accountStatus) && modelSupportsMode(m, modality, targetMode));
+      const last = nodeData.takeHistory?.findLast(t => t.providerId === scoped.id && candidates.some(m => m.id === t.modelId));
+      targetModel = candidates.find(m => m.id === last?.modelId) ?? candidates[0];
+      if (!targetModel) return patch;
+      patch.model = targetModel.id;
+      patch.providerId = scoped.id;
+    }
     if (!targetModel) {
       let picked: ModelDescriptor | undefined;
       if (preferOpenDesign) {
@@ -507,11 +483,15 @@ export function resolveNodeModeSwitchPatch({
       }
     }
 
+    if (targetModel?.compatible?.protocol === 'sync-lipsync') {
+      return { ...patch, batchCount: 1, generateAudio: false };
+    }
     if (targetModel) {
-      Object.assign(
-        patch,
-        reconcileNodeParamsForModel(nodeType, { ...nodeData, ...patch }, targetModel),
-      );
+      const data = { ...nodeData, ...patch };
+      Object.assign(patch, nodeType === 'image'
+        ? reconcileDockSelection({ id: nodeId ?? '', type: nodeType, data: nodeData }, targetModel,
+          currentModel, data, canvas, entities, projectAspectRatio)
+        : reconcileNodeParamsForModel(nodeType, data, targetModel));
       if (nodeType === 'video') {
         const audioCap = getModelPresentation(targetModel).audioCapability;
         if (audioCap === 'always-on') {

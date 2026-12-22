@@ -11,6 +11,7 @@ import { isHostChromeMode } from '../../utils/hostChrome';
 import { createBalancePolling } from './balancePolling';
 import { pricingText } from '../../i18n/pricing';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { loginInProgress } from '../../store/login-poll';
 import { useAppStore } from '../../store/useAppStore';
 import { createTrackingEntryId, trackEvent, trackUiClick } from '../../tracking/tracert';
 import { pricingAmount, pricingContext } from '../../tracking/pricing';
@@ -56,10 +57,6 @@ export const usePricingCms = createUsePricingCms(preview);
 const useManagedPricingCms = createUseManagedPricingCms(preview);
 
 const PENDING_RECHARGE_TTL_MS = 10 * 60_000;
-
-function loginInProgress(state: ReturnType<typeof useAppStore.getState>) {
-  return state.loginPolling || state.loginNotice === 'starting';
-}
 
 function useWallet() {
   const loggingIn = useAppStore(loginInProgress);
@@ -760,8 +757,11 @@ function useWallet() {
       });
     }
   }
+  const authorizing = loggingIn && pendingRecharge
+    ? pendingRecharge.kind === 'custom' ? 'custom' : pendingRecharge.amount
+    : undefined;
   return {
-    wallet, workspaceId, busy: pending !== undefined || !enabled || loggingIn, pending, checkout, signIn, locale, t, signedIn, stale, issue,
+    wallet, workspaceId, busy: pending !== undefined || !enabled || loggingIn, pending: pending ?? authorizing, checkout, signIn, locale, t, signedIn, stale, issue,
     pendingRecharge, clearPendingRecharge: () => setPendingRecharge(undefined), pricingConfigVersion, cmsConfig, cmsReady, mountPricingSurface,
     refreshing, refresh: () => {
       bumpPricingConfig();

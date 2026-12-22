@@ -9,6 +9,7 @@ import '@/styles/tokens.css';
 import '@/styles/global.css';
 import '@/styles/toast.css';
 import '@/components/canvas/workspace-panels.css';
+import { CanvasWorkspace } from '@/components/canvas/CanvasWorkspace';
 import { Stage3DNode } from '@/components/canvas/nodes/Stage3DEntry';
 import { TemplateQuickEdit } from '@/components/canvas/TemplateQuickEdit';
 import { HomeView } from '@/components/home/HomeView';
@@ -30,6 +31,7 @@ const session = 'initializeStore' in store
 // quick edit open a menu instead of navigating directly to a single node.
 const state = store.useAppStore.getState();
 state.projectsLoaded = true;
+state.bootstrapped = true;
 state.models = ['default', 'other'].map(id => ({
   ...state.models[0], id: 'fixture-' + id, displayName: id,
   providerKind: 'atlascloud', modality: 'text', available: true,
@@ -42,7 +44,7 @@ const activeCanvas = {
   id: 'example', projectId: 'test', name: 'Example', createdAt: '', updatedAt: '', nodes, edges: [],
 };
 state.getActiveCanvas = () => activeCanvas;
-const render = (view: 'initial' | 'home' | 'quick-edit' | 'stage') => root.render(
+const render = (view: 'initial' | 'home' | 'quick-edit' | 'stage' | 'canvas') => root.render(
   <MemoryRouter initialEntries={['/projects/test/canvas/example']}><ProjectActionsProvider>
     <PortalContainer value={portals}>
       <div className="otv-app">
@@ -51,6 +53,7 @@ const render = (view: 'initial' | 'home' | 'quick-edit' | 'stage') => root.rende
           onValueChange={() => {}} />
         <RouteLoadingFallback />
         <RiLoader4Line ref={animateSpinner} size={16} className="otv-spin" />
+        {view === 'canvas' && <CanvasWorkspace />}
         {view === 'home' && <HomeView />}
         {view === 'quick-edit' && <TemplateQuickEdit />}
         {view === 'stage' && (
@@ -62,8 +65,13 @@ const render = (view: 'initial' | 'home' | 'quick-edit' | 'stage') => root.rende
     </PortalContainer>
   </ProjectActionsProvider></MemoryRouter>,
 );
+const deleted: string[] = [];
+state.deleteElements = ids => { deleted.push(...ids); };
 render('initial');
 Object.assign(window, {
+  deleted,
+  showCanvas: () => render('canvas'),
+  selectFirst: () => store.useAppStore.getState().selectNode('first'),
   showHome: () => render('home'),
   showQuickEdit: () => render('quick-edit'),
   showStage: () => render('stage'),

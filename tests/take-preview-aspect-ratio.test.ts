@@ -574,3 +574,27 @@ test('OPEND-7194: canvas node media stage CSS uses object-fit: contain without c
     /\.otv-node\s+\.otv-media-stage\s+img,\s*\.otv-node\s+\.otv-media-stage\s+video\s*\{[^}]*object-fit:\s*contain/s,
   );
 });
+
+for (const format of ['PNG', 'WebP']) test(format + ' edit source dimensions respect EXIF axis swaps', () => {
+  const png = format === 'PNG';
+  for (const orientation of [1, 6, 8]) {
+    const header = png ? makePngHeader(30, 20) : makeWebpExtended(30, 20);
+    const exif = makeJpegHeader(30, 20, { exifOrientation: orientation, littleEndianExif: orientation === 6 })
+      .subarray(png || orientation === 8 ? 12 : 6, 38);
+    const chunk = Buffer.alloc(8);
+    if (png) {
+      chunk.writeUInt32BE(exif.length);
+      chunk.write('eXIf', 4);
+    } else {
+      header[20] = 8;
+      header.writeUInt32LE(header.length + exif.length, 4);
+      chunk.write('EXIF');
+      chunk.writeUInt32LE(exif.length, 4);
+    }
+    const image = Buffer.concat([header, chunk, exif, Buffer.alloc(png ? 4 : 0)]);
+    assert.deepEqual(probeImageBufferDimensions(image, false), { width: 30, height: 20 });
+    assert.deepEqual(probeImageBufferDimensions(image.subarray(0, -5)), { width: 30, height: 20 });
+    assert.deepEqual(probeImageBufferDimensions(image), orientation === 1
+      ? { width: 30, height: 20 } : { width: 20, height: 30 });
+  }
+});

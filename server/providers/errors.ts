@@ -1,9 +1,26 @@
+import type { ModelAdvice } from '../../shared/model-alternatives.ts';
+
+export class ModelUnavailableError extends Error {
+  readonly modelId: string;
+  readonly alternatives: string[];
+  readonly advice?: ModelAdvice;
+  constructor(modelId: string, message: string, alternatives: string[] = [], advice?: ModelAdvice) {
+    super(message);
+    this.name = 'ModelUnavailableError';
+    this.modelId = modelId;
+    this.alternatives = alternatives;
+    this.advice = advice;
+  }
+}
+
 export class MissingProviderCredentialsError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'MissingProviderCredentialsError';
   }
 }
+
+export class FailedVideoOrderReplayError extends Error {}
 
 export class VideoRecoveryAccessError extends Error {
   readonly status: 401 | 403;

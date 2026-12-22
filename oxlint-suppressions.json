@@ -1276,17 +1276,14 @@
     }
   },
   "server/providers/local-video.ts": {
-    "od/no-cjk-literal": {
-      "count": 2
-    },
     "od/no-process-env": {
       "count": 3
     },
     "od/no-raw-fetch": {
-      "count": 15
+      "count": 12
     },
     "od/no-swallowed-catch": {
-      "count": 11
+      "count": 10
     }
   },
   "server/providers/media-model.ts": {
@@ -2946,7 +2943,7 @@
       "count": 12
     },
     "od/no-locale-branch": {
-      "count": 13
+      "count": 12
     },
     "unicorn/no-useless-spread": {
       "count": 1
@@ -3014,11 +3011,6 @@
   "web/src/components/chrome/GlobalAccountMenu.tsx": {
     "unicorn/no-useless-spread": {
       "count": 5
-    }
-  },
-  "web/src/components/chrome/LoginNotice.tsx": {
-    "od/no-cjk-literal": {
-      "count": 19
     }
   },
   "web/src/components/chrome/ProjectActions.tsx": {
@@ -3367,10 +3359,10 @@
   },
   "web/src/components/modals/ProviderSetupModal.tsx": {
     "od/no-cjk-literal": {
-      "count": 36
+      "count": 35
     },
     "od/no-locale-branch": {
-      "count": 35
+      "count": 34
     }
   },
   "web/src/components/modals/ScultaStudioModal.tsx": {

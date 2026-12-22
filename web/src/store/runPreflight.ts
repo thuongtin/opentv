@@ -1,3 +1,9 @@
+import { findDockSelection } from '../components/canvas/dockModelDisplay';
+import { syncDestination } from '@shared/sync-lipsync';
+import { getTranslations } from '../i18n';
+import { usesRunway } from '@shared/runway';
+import { hasPlannedMaskInput, maskDestination } from '@shared/image-mask';
+import { collectConsumedNodeMediaRefs, normalizeImageMode, normalizeVideoMode, type NodeValidationReasonCode } from '@shared/node-validation';
 import type { StoreApi } from 'zustand';
 import type { RunConfirmation } from '@shared/run-review';
 import type { CanvasDocument, CanvasNode } from '@shared/types';
@@ -22,6 +28,51 @@ export { classifyNodeError } from '../utils/monetization';
 export { reviewRow } from '@shared/run-review';
 export { needsProviderSetupForNode, needsProviderSetupForWorkflow, setupProvider } from '../utils/providerReadiness';
 export { confirmVideoSettings };
+
+export async function confirmLipSync(state: AppState, nodes: CanvasNode[], specs: ExpectedVideoSpecs) {
+  const targets = nodes.filter(n => n.type === 'video' && normalizeVideoMode(n.data.mode, n.data.model) === 'lipsync');
+  if (!targets.length) return true;
+  const t = getTranslations(state.locale).lipSync;
+  const summaries = [];
+  for (const node of targets) {
+    const model = findDockSelection(state.models, 'video', node.data.model, node.data.providerId);
+    const provider = state.providers.find(p => p.id === (node.data.providerId ?? model?.providerId));
+    if (provider?.kind === 'atlascloud') continue;
+    const destination = syncDestination(provider, model);
+    if (!provider || !model || !destination || !specs[node.id] || (node.data.batchCount ?? 1) !== 1) {
+      state.pushToast(t.unavailable, 'warning');
+      return false;
+    }
+    specs[node.id].syncBinding = destination.binding;
+    summaries.push([provider.name, destination.host, model.id].join(' · ') + '\n' + t.storage);
+  }
+  return !summaries.length || state.requestConfirmation([...summaries, t.trim, t.confirm].join('\n\n'));
+}
+
+export function confirmImageMasks(state: AppState, canvas: CanvasDocument, nodes: CanvasNode[], workflow = false) {
+  const t = getTranslations(state.locale).imageMask;
+  const entities = state.getActiveProject()?.entities;
+  if (workflow && hasPlannedMaskInput(canvas, nodes, entities)) {
+    state.pushToast(t.changed, 'warning');
+    return false;
+  }
+  const summaries = [];
+  for (const node of nodes) {
+    const { imageMask, providerId, model, mode } = node.data;
+    if (!imageMask || node.type !== 'image') continue;
+    const destination = maskDestination(state.providers.find(p => p.id === providerId),
+      state.models.find(m => m.providerId === providerId && m.id === model && m.modality === 'image'));
+    const images = collectConsumedNodeMediaRefs(canvas, node, { entities, editImagesOnly: true });
+    if (!destination || normalizeImageMode(mode) !== 'image-to-image' || imageMask.route !== destination.route ||
+        imageMask.source !== images[0]?.relativePath || imageMask.sourceProjectId !== images[0]?.sourceProjectId ||
+        imageMask.imageCount !== images.length) {
+      state.pushToast(t.changed, 'warning');
+      return false;
+    }
+    summaries.push(`${destination.name} · ${destination.host}\n${t.summary(images.length - 1, 1)}`);
+  }
+  return state.requestConfirmation([t.confirm, ...summaries].join('\n\n'));
+}
 
 export async function evaluateNodesForRun(
   store: StoreApi<AppState>,
@@ -66,9 +117,12 @@ export async function evaluateNodesForRun(
     node,
     availability: evaluateCanvasNodeAvailability({
       forExecution: true,
+      preferredModelId: node.type === 'image' || node.type === 'audio' || node.type === 'video' ? userSettings.defaultModels?.[node.type] : undefined,
       node,
       canvas,
       plannedNodeIds,
+      projectAspectRatio: initial.getActiveProject()?.aspectRatio,
+      entities: canvas?.consistencyLock?.locked ? initial.getActiveProject()?.entities : undefined,
       preferredVideoModelId: userSettings.defaultModels?.video,
       models,
       textModels: textSelection.textModels,
@@ -125,9 +179,15 @@ export function videoOrderChecks(
   return { handlePendingVideo, regenerationWarning, confirmVideoRegeneration, confirmNewOrder };
 }
 
+export interface RunInputFocus {
+  canvas: CanvasDocument;
+  nodeId: string;
+  code: NodeValidationReasonCode;
+}
+
 export interface WorkflowErrors {
   canvas: CanvasDocument;
-  issues: { nodeId: string; message: string }[];
+  issues: { nodeId: string; message: string; code?: NodeValidationReasonCode }[];
   numbers: Map<string, number>;
   index: number;
 }
@@ -138,7 +198,7 @@ export function showWorkflowErrors(store: StoreApi<AppState>, canvas: CanvasDocu
   canvas.nodes.forEach((node, index) => {
     if (invalid.has(node.id)) numbers.set(node.id, index + 1);
   });
-  store.setState({ workflowErrors: { canvas, issues, numbers, index: 0 }, focusNodeId: issues[0].nodeId });
+  store.setState({ runInputFocus: undefined, workflowErrors: { canvas, issues, numbers, index: 0 }, focusNodeId: issues[0].nodeId });
 }
 
 interface ReviewContext {
@@ -163,7 +223,7 @@ export async function reviewBeforeRun(
     store.getState().models === initial.models;
   try {
     const review = await reviewRun(doc.projectId, doc.id, scope, revision);
-    if (!current() || !review.rows.some(row => row.state === 'blocked')) {
+    if (!current() || !review.rows.some(row => row.state === 'blocked' || row.state === 'confirm' || row.reusedUpscale)) {
       initial.pushToast(zh ? '画布或模型已变化，请重新检查。' : 'Canvas or models changed. Check again.', 'warning');
       return;
     }
@@ -171,7 +231,7 @@ export async function reviewBeforeRun(
     // into this one review. Reused shots do not submit a new request.
     const states = new Map(review.rows.map(row => [row.id, row.state]));
     const targets = doc.nodes.filter(n => states.has(n.id) && states.get(n.id) !== 'reuse');
-    const notices = videoSettingChanges(targets.filter(n => states.get(n.id) === 'run'), specs);
+    const notices = videoSettingChanges(targets.filter(n => states.get(n.id) === 'run'), specs, initial);
     const warning = regenerationWarning(doc.id, targets);
     if (warning) notices.push(warning);
     store.getState().runReview?.finish();
@@ -201,6 +261,11 @@ export async function reviewBeforeRun(
     }
     initial.pushToast(zh ? '画布或模型已变化，请重新检查。' : 'Canvas or models changed. Check again.', 'warning');
   } catch (err) {
+    if (err instanceof ApiError && (err.body as { reason?: string })?.reason === 'upscale_invalid_spec' &&
+        doc.nodes.some(n => n.type === 'image' && usesRunway(n.data) && ('all' in scope || scope.nodeIds.includes(n.id)))) {
+      initial.pushToast(getTranslations(initial.locale).upscale.limits, 'error');
+      return;
+    }
     initial.pushToast(err instanceof Error ? err.message : zh ? '请重新检查画布。' : 'Check the canvas again.', 'error');
   }
 }

@@ -330,8 +330,8 @@ async function runSubprocess(
     child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
 
-    child.on('error', (err) => {
-      finish(new Error(`Failed to spawn Sculta (${command}): ${err.message}`));
+    child.on('error', (err: NodeJS.ErrnoException) => {
+      finish(Object.assign(new Error(`Failed to spawn Sculta (${command}): ${err.message}`), { code: err.code ?? 'SCULTA_PROCESS' }));
     });
 
     child.on('close', (code) => {
@@ -483,9 +483,9 @@ export async function buildScultaAsset(
   const project = await store.getProject(projectId);
   const cmdSpec = await resolveScultaCommand(env);
   if (!cmdSpec) {
-    throw new Error(
+    throw Object.assign(new Error(
       'Sculta engine is unavailable. Install Node.js (for npx sculta-3d) or native `sculta` binary.',
-    );
+    ), { code: 'SCULTA_UNAVAILABLE' });
   }
 
   const unit = opts.unit === 'mm' ? 'mm' : 'm';
@@ -568,7 +568,7 @@ export async function buildScultaAsset(
         execResult.stderr.trim() ||
         execResult.stdout.trim() ||
         `Sculta exited with code ${execResult.exitCode}`;
-      throw new Error(`Sculta build failed: ${detail}`);
+      throw Object.assign(new Error(`Sculta build failed: ${detail}`), { code: 'SCULTA_PROCESS' });
     }
 
     if (!existsSync(absGlbPath)) {
@@ -680,14 +680,14 @@ export async function renderScultaGlbView(
     opts.glbRelativePath,
   );
   if (!existsSync(absGlbPath)) {
-    throw new Error(`3D model not found: ${opts.glbRelativePath}`);
+    throw Object.assign(new Error(`3D model not found: ${opts.glbRelativePath}`), { code: 'SCULTA_INPUT' });
   }
 
   const cmdSpec = await resolveScultaCommand(env);
   if (!cmdSpec) {
-    throw new Error(
+    throw Object.assign(new Error(
       'Sculta engine is unavailable. Install Node.js (for npx sculta-3d) or native `sculta` binary.',
-    );
+    ), { code: 'SCULTA_UNAVAILABLE' });
   }
 
   const views: ScultaViewMode = opts.views ?? 'quad';
@@ -758,14 +758,14 @@ export async function renderScultaGlbView(
     if (execResult.exitCode !== 0 || !existsSync(absPreviewPath)) {
       const rawErr = (execResult.stderr || execResult.stdout).trim();
       if (/filesystem import disabled in sandboxed mode/i.test(rawErr)) {
-        throw new Error(
+        throw Object.assign(new Error(
           `Rendering external GLB files without a paired .sculta script requires the native Rust \`sculta\` binary (\`cargo install sculta-cli\`). You can also open this GLB in ${BRAND.displayName}'s 3D Viewport and capture any camera angle directly.`,
-        );
+        ), { code: 'SCULTA_UNSUPPORTED' });
       }
       if (execResult.exitCode === 0) throw outputError('Sculta finished without producing PNG output.');
-      throw new Error(
+      throw Object.assign(new Error(
         `Sculta render failed: ${rawErr || `exit code ${execResult.exitCode}`}`,
-      );
+      ), { code: 'SCULTA_PROCESS' });
     }
 
     await checkOutput(absPreviewPath, 'PNG');

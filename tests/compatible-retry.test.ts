@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { listCompatibleModels, resetCompatibleFailures, testCompatibleConnection } from '../server/providers/compatible.ts';
+import type { ModelDescriptor } from '../shared/types.ts';
+import { clearCompatibleModelsCache, listCompatibleModels, resetCompatibleFailures, testCompatibleConnection } from '../server/providers/compatible.ts';
 
 const baseUrl = 'https://api.example.invalid/v1';
 
@@ -192,4 +193,42 @@ test('compatible model discovery classifies Nano Banana aliases as image models'
     { id: ids[2], modality: 'image', categories: ['TEXT-TO-IMAGE'] },
     { id: ids[3], modality: 'text', categories: ['LLM'] },
   ]);
+});
+
+test('shared wire data is independent of manual declarations, including edits within the TTL', async t => {
+  let calls = 0;
+  const opts = { providerId: 'declaration-cache', baseUrl };
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return Response.json({ data: [{ id: 'same', type: 'image' }] });
+  });
+  const customModels: ModelDescriptor[] = [{
+    id: 'same', name: 'custom', displayName: 'custom', modality: 'text', categories: ['LLM'],
+    providerId: opts.providerId, providerKind: 'openai-compatible', costTier: 'standard',
+  }];
+  const [[manual], [catalog]] = await Promise.all([listCompatibleModels({ ...opts, customModels }), listCompatibleModels(opts)]);
+  assert.equal(manual.modality, 'text');
+  assert.equal(catalog.modality, 'image');
+  const [edited] = await listCompatibleModels({ ...opts, customModels: [{ ...customModels[0], available: false }] });
+  assert.equal(edited.available, false);
+  assert.equal((await listCompatibleModels(opts))[0].modality, 'image');
+  assert.equal(calls, 1);
+});
+
+test('refresh replaces all declarations only for the matching provider, endpoint and credentials', async t => {
+  const opts = { providerId: 'isolate', baseUrl };
+  const variants = [{ ...opts, providerId: 'isolate:other' }, { ...opts, baseUrl: baseUrl + '/v2' }, { ...opts, apiKey: 'fixture' }];
+  let type = 'image';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [{ id: 'same', type }] }));
+  for (const channel of [opts, ...variants]) assert.equal((await listCompatibleModels(channel))[0].modality, 'image');
+  type = 'audio';
+  assert.equal((await listCompatibleModels({ ...opts, preview: true }))[0].modality, 'audio');
+  assert.equal((await listCompatibleModels(opts))[0].modality, 'image');
+  type = 'video';
+  await listCompatibleModels({ ...opts, forceRefresh: true });
+  assert.equal((await listCompatibleModels(opts))[0].modality, 'video');
+  for (const channel of variants) assert.equal((await listCompatibleModels(channel))[0].modality, 'image');
+  clearCompatibleModelsCache(opts.providerId);
+  assert.equal((await listCompatibleModels(variants[0]))[0].modality, 'image');
+  assert.equal((await listCompatibleModels(variants[1]))[0].modality, 'video');
 });

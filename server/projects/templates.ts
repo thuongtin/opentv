@@ -463,7 +463,7 @@ function buildRemixDirectorNode(template: WorkflowTemplate): CanvasNode {
   };
 }
 
-async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, providers?: ProviderService) {
+async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, providers?: ProviderService, aspectRatio = template.aspectRatio) {
   if (template.nodes.length === 0) {
     const directorNode = buildRemixDirectorNode(template);
     const routing = providers ? await loadGraphModels(providers, [{ ...directorNode.data, type: directorNode.type }]) : undefined;
@@ -482,6 +482,7 @@ async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, providers?
     idMap.set(node.id, newId);
     const clonedData = structuredClone(node.data);
     if (!isWorkflowSource(template, node)) clonedData.status = 'idle';
+    for (const key of ['imageMask', 'videoUpscaleUrl', 'referenceLinks']) delete clonedData[key];
     delete clonedData.lastJobId;
     delete clonedData.errorMessage;
     // A/B comparisons need distinct video families even when only one alternative exists.
@@ -505,7 +506,7 @@ async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, providers?
     }));
 
   const { nodes: laidOutNodes } = ensureNonOverlappingLayout(nodes, edges);
-  return { nodes: laidOutNodes, edges, ...routing?.report(laidOutNodes) };
+  return { nodes: laidOutNodes, edges, ...routing?.report(laidOutNodes, { nodes: laidOutNodes, edges }, { aspectRatio }) };
 }
 
 export interface ListTemplatesOptions {
@@ -661,16 +662,15 @@ export class TemplateStore {
       throw new Error('Template name is required');
     }
     const existing = await this.readCustomTemplates();
-    const sanitizedNodes: CanvasNode[] = storedNodes(input.nodes ?? []).map((n) => ({
-      ...structuredClone(n),
-      data: {
-        ...structuredClone(n.data),
-        status: 'idle',
-        stale: false,
-        staleReason: undefined,
-        staleSince: undefined,
-      },
-    }));
+    const sanitizedNodes: CanvasNode[] = storedNodes(input.nodes ?? []).map((node) => {
+      const cloned = structuredClone(node);
+      for (const key of ['imageMask', 'videoUpscaleUrl', 'referenceLinks']) delete cloned.data[key];
+      cloned.data.status = 'idle';
+      cloned.data.stale = false;
+      cloned.data.staleReason = undefined;
+      cloned.data.staleSince = undefined;
+      return cloned;
+    });
     const aspectRatio = input.aspectRatio ?? '9:16';
     const rawTags = input.tags?.length ? input.tags : ['自定义'];
     const dedupedTags = [...new Set(rawTags.filter((tag) => tag && tag !== aspectRatio))];
@@ -805,7 +805,7 @@ export class TemplateStore {
       }
       return { canvas, template };
     }
-    const { nodes, edges, ...report } = await cloneAndRemapTemplateGraph(template, opts.providers);
+    const { nodes, edges, ...report } = await cloneAndRemapTemplateGraph(template, opts.providers, (await projectStore.getProject(projectId)).aspectRatio);
     opts.signal?.throwIfAborted();
     opts.onPersist?.();
     const canvas = await projectStore.createCanvas(projectId, {

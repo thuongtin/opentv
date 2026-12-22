@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { ModalDialog, ModalTitle } from './ModalDialog';
 import { useEffect, useState } from 'react';
 import RiCloseLine from 'open-design-ui/icons/close-line';
@@ -76,7 +77,6 @@ export function ProviderSetupModal({ pendingAction }: ProviderSetupModalProps) {
   const locale = useAppStore((s) => s.locale);
   const isZh = locale === 'zh-CN';
   const accountStatus = useAppStore((s) => s.accountStatus);
-  const waitingOAuth = useAppStore(s => s.loginPolling);
   const canLogin = useAppStore(s => s.canLogin);
   const providers = useAppStore((s) => s.providers);
   const loginOpenDesign = useAppStore((s) => s.loginOpenDesign);
@@ -456,7 +456,7 @@ export function ProviderSetupModal({ pendingAction }: ProviderSetupModalProps) {
                 data-testid="provider-setup-opendesign-card"
               >
                 <div className="otv-setup-primary-actions">
-                  <Button
+                  <LoginButton
                     type="button"
                     variant="primary"
                     size="md"
@@ -467,16 +467,8 @@ export function ProviderSetupModal({ pendingAction }: ProviderSetupModalProps) {
                     onClick={() => void handleOpenDesignSignIn()}
                     data-testid="provider-setup-signin-btn"
                   >
-                    <span>
-                      {waitingOAuth
-                        ? isZh
-                          ? '等待浏览器完成登录…'
-                          : 'Waiting for browser sign-in…'
-                        : isZh
-                          ? '一键登录 OpenDesign'
-                          : 'Sign in with OpenDesign'}
-                    </span>
-                  </Button>
+                    <span>{isZh ? '一键登录 OpenDesign' : 'Sign in with OpenDesign'}</span>
+                  </LoginButton>
 
                   <p className="otv-setup-primary-hint">
                     {isZh

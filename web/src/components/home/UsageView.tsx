@@ -49,7 +49,7 @@ function localCost(cost: number, sources: UsageCostSources) {
   return localUsd.format(cost);
 }
 
-function costDetails(sources: UsageCostSources, total: number, isZh: boolean) {
+function costDetails(sources: UsageCostSources, total: number, isZh: boolean, estimateLabel?: string) {
   const { settledCostUsd, unknownCostCount } = sources;
   const parts: string[] = [];
   if (settledCostUsd !== undefined) {
@@ -57,6 +57,7 @@ function costDetails(sources: UsageCostSources, total: number, isZh: boolean) {
     const estimate = Number((total - settledCostUsd).toFixed(6));
     if (estimate > 0) parts.push(`${isZh ? '预估' : 'Estimated'} ${localUsd.format(estimate)}`);
   }
+  if (settledCostUsd === undefined && total > 0 && estimateLabel) parts.push(estimateLabel);
   if (unknownCostCount) {
     parts.push(isZh ? `${unknownCostCount} 次费用未知` : `Unknown cost for ${unknownCostCount} ${unknownCostCount === 1 ? 'run' : 'runs'}`);
   }
@@ -462,7 +463,7 @@ export function UsageView({ embedded = false }: { embedded?: boolean }) {
 
             <div className="otv-modality-legend">
               {modalityEntries.map(([mod, stats], idx) => {
-                const details = costDetails(stats, stats.costUsd, isZh);
+                const details = costDetails(stats, stats.costUsd, isZh, mod === 'video' ? t.usage.estimated : undefined);
                 const pct =
                   modalityTotalCost > 0
                     ? ((stats.costUsd / modalityTotalCost) * 100).toFixed(1)
@@ -619,7 +620,10 @@ export function UsageView({ embedded = false }: { embedded?: boolean }) {
           ) : (
             <div className="otv-ledger-list">
               {topModels.map((m) => {
-                const details = costDetails(m, m.costUsd, isZh);
+                const accountVideo = m.modality === 'video' && m.modelIds.some(id => id.startsWith('opendesign:'));
+                const details = accountVideo && m.unknownCostCount === m.count
+                  ? t.usage.unknownCost
+                  : costDetails(m, m.costUsd, isZh, accountVideo ? t.usage.estimated : undefined);
                 const ratio = maxModelCost > 0 ? (m.costUsd / maxModelCost) * 100 : 0;
                 return (
                   <div key={m.key} className="otv-ledger-row" title={m.modelIds.join(', ')}>

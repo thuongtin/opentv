@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
 import { OPENTV_GITHUB_REPOSITORY } from '../../utils/githubRepository';
 import { BRAND } from '@shared/brand';
@@ -368,7 +369,7 @@ export function SettingsCenter() {
                       <span>{isZh ? '退出登录' : 'Sign out'}</span>
                     </Button>
                   ) : (
-                    <Button
+                    <LoginButton
                       type="button"
                       variant="primary"
                       size="sm"
@@ -380,7 +381,7 @@ export function SettingsCenter() {
                       onClick={() => void handleAccountLogin()}
                     >
                       <span>{isZh ? '登录 OpenDesign' : 'Sign in'}</span>
-                    </Button>
+                    </LoginButton>
                   )}
                 </div>
               </div>
@@ -910,9 +911,7 @@ export function SettingsCenter() {
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
                   <div className="otv-sc-row-label">{tv('Streamable HTTP Endpoint')}</div>
-                  <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>
-                    {mcpConfig?.endpoint}
-                  </div>
+                  <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>{mcpConfig?.endpoint}</div>
                   <div className="otv-sc-row-desc">{t.plugins.privateConfig} {t.plugins.httpSession}</div>
                 </div>
                 <Button type="button" variant="secondary" size="sm"

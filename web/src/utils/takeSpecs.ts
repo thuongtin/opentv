@@ -34,7 +34,7 @@ export function requestSpecs(spec: Pick<NodeTake, 'aspectRatio' | 'resolution' |
   return [
     spec.aspectRatio,
     spec.resolution,
-    !video && spec.outscale ? spec.outscale + '×' : '',
+    spec.outscale ? spec.outscale + '×' : '',
     video && spec.durationSec ? spec.durationSec + 's' : '',
   ].filter(Boolean).join(' · ');
 }

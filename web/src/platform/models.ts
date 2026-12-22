@@ -1,3 +1,4 @@
+import { videoUpscaleProtocol } from '../../../shared/video-upscale.ts';
 import { agentProviderModelId } from '../../../shared/agent-model-id.ts';
 import { DEFAULT_MODEL_BY_MODALITY } from '../../../shared/model-presets.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode, isModelAvailable, selectMediaModel } from '../../../shared/model-capabilities.ts';
@@ -67,12 +68,16 @@ function matchesDefaultModality(model: ModelDescriptor): boolean {
   return model.modality === 'image' || ![model.id, model.name, model.displayName].some(name => imageFamily.test(name));
 }
 
+export function canBeDefault(model: ModelDescriptor) {
+  return model.providerKind !== 'runway' && !videoUpscaleProtocol(model.id);
+}
+
 export function defaultModelChoices(models: ModelDescriptor[], providers?: ProviderConfig[]) {
   const choices: Record<ModelModality, ModelDescriptor[]> = { text: [], image: [], video: [], audio: [] };
   // Standalone starts with unannotated AtlasCloud presets before /models
   // returns. Mounted catalogs own their credentials and availability.
   for (const model of models) {
-    if (!matchesDefaultModality(model)) continue;
+    if (!canBeDefault(model) || !matchesDefaultModality(model)) continue;
     const keyless = providers && model.providerKind === 'atlascloud' &&
       !providers.some(p => p.id === model.providerId && p.enabled && p.hasApiKey);
     choices[model.modality].push(keyless ? { ...model, available: false } : model);
@@ -88,7 +93,7 @@ export function modelDefaults(models: ModelDescriptor[], preferred: Defaults): M
   for (const kind of ['text', 'image', 'video', 'audio'] as const) {
     const id = preferred?.[kind];
     const key = pinnedKey(kind, id);
-    const candidates = models.filter((m) => m.modality === kind);
+    const candidates = models.filter((m) => m.modality === kind && canBeDefault(m));
     const matches = candidates.filter((m) => key ? modelKey(m) === key : m.id === id);
     // Keep explicit pins actionable when unavailable, just like native selection.
     if (matches.length > 1 || (key && !isModelAvailable(matches[0]))) continue;

@@ -1,0 +1,22 @@
+{
+  "zh-CN": {
+    "missing_source": "请上传或连接原图。",
+    "disabled": "{name} 渠道或所选模型已停用，请在设置中检查。",
+    "missing_key": "请在设置中配置 {name} API Key。",
+    "stale_catalog": "模型目录已过期或加载失败，请刷新后重试。",
+    "unsupported_spec": "当前模型不支持所选画幅或分辨率。",
+    "unsupported_scale": "当前模型不支持放大 {scale} 倍。",
+    "image_limit": "当前模型最多支持 {limit} 张输入图片。",
+    "single_image": "当前模型最多支持 1 张输入图片。"
+  },
+  "en-US": {
+    "missing_source": "Upload or connect a source image.",
+    "disabled": "{name} or the selected model is disabled. Check Settings.",
+    "missing_key": "Configure the {name} API key in Settings.",
+    "stale_catalog": "The model catalog is stale or unavailable. Refresh it and try again.",
+    "unsupported_spec": "This model does not support the selected aspect ratio or resolution.",
+    "unsupported_scale": "This model does not support {scale}× upscaling.",
+    "image_limit": "This model supports at most {limit} input images.",
+    "single_image": "This model supports at most 1 input image."
+  }
+}

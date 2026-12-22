@@ -8,6 +8,10 @@ import {
 } from './nodeModelAvailability';
 
 export function useNodeAvailabilityEvaluator(forExecution = false) {
+  const canvas = useAppStore(s => forExecution ? s.getActiveCanvas() : undefined);
+  const projectAspectRatio = useAppStore(s => s.getActiveProject()?.aspectRatio);
+  const entities = useAppStore(s => canvas?.consistencyLock?.locked ? s.getActiveProject()?.entities : undefined);
+  const defaults = useAppStore(s => s.userSettings.defaultModels);
   const models = useAppStore(s => s.models);
   const providers = useAppStore(s => s.providers);
   const localAgents = useAppStore(s => s.localAgents);
@@ -35,6 +39,9 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
     return (node: CanvasNode): NodeModelAvailability =>
       evaluateCanvasNodeAvailability({
         forExecution,
+        canvas,
+        projectAspectRatio, entities,
+        preferredModelId: node.type === 'image' || node.type === 'audio' || node.type === 'video' ? defaults?.[node.type] : undefined,
         node,
         models,
         textModels: textSelection.textModels,
@@ -50,6 +57,8 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
       });
   }, [
     forExecution,
+    canvas,
+    projectAspectRatio, entities, defaults,
     models,
     providers,
     localAgents,

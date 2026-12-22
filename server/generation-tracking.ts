@@ -4,7 +4,7 @@ import { resolveTrackingBillingRoute, toTrackingWorkId } from '../shared/trackin
 import type { OpenTvTracker } from './tracking.ts';
 import type { GenerationFinished } from './tracking-inputs.ts';
 
-type Start = Pick<GenerationFinished, 'workId' | 'chatId' | 'turnId' | 'nodeType' | 'caller' | 'runScope' | 'ctx'>;
+type Start = Pick<GenerationFinished, 'workId' | 'chatId' | 'turnId' | 'nodeType' | 'caller' | 'runScope' | 'ctx'> & { scultaAction?: 'build' | 'render' };
 type Result = Pick<GenerationFinished, 'model' | 'modelProvider' | 'attemptNo' | 'estimatedCostUsd' | 'outcome' | 'error'>;
 type Stage = 'prepare' | 'queue' | 'submit' | 'generate' | 'save';
 
@@ -42,6 +42,9 @@ export class GenerationTrace {
     return active.run(this, callback);
   }
 
+  failureDetails(failedNodeType: string) {
+    return { failedNodeType, failureStage: this.stage, failedGenerationId: this.started ? this.id : undefined };
+  }
   get started() { return this.input !== undefined; }
 
   start(input: Start) {
@@ -58,6 +61,7 @@ export class GenerationTrace {
   }
 
   move(stage: Stage) {
+    if (this.finished) return;
     const now = performance.now();
     this.elapsed[this.stage] += now - this.last;
     this.stage = stage;
@@ -110,7 +114,7 @@ export class GenerationTrace {
   finish(result: Result) {
     if (!this.input || !this.tracker || this.finished) return;
     this.finished = true;
-    this.move('save');
+    this.elapsed[this.stage] += performance.now() - this.last;
     const { prepare, queue, submit, generate, save } = this.elapsed;
     const stages = [prepare, queue, submit, generate, save].map(Math.round);
     const model = this.model || result.model;
@@ -125,7 +129,9 @@ export class GenerationTrace {
     const unpriced = cost === 0 && model && this.actualCost === undefined &&
       billingRoute !== 'local' && !model.startsWith('local:');
     this.tracker.trackGenerationFinished({
-      ...this.input, ...result, localEngine: this.localEngine, model, modelProvider, providerKind: this.providerKind, generationId: this.id,
+      ...this.input, ...result,
+      scultaStage: this.input.scultaAction && (this.stage === 'save' ? 'save' : this.input.scultaAction),
+      localEngine: this.localEngine, model, modelProvider, providerKind: this.providerKind, generationId: this.id,
       taskId: this.taskId, stages, requeues: this.requeues,
       httpStatus: status && Number.isInteger(status) && status >= 100 && status <= 599 ? status : this.status,
       durationMs: stages.reduce((sum, ms) => sum + ms, 0),

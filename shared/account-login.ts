@@ -8,6 +8,16 @@ export const LOGIN_ERRORS = [
 ] as const;
 export type LoginError = typeof LOGIN_ERRORS[number];
 
+export interface AccountLoginStatus {
+  loginPending?: boolean;
+  loginCreateFailed?: boolean;
+  loginId?: string;
+  loginError?: LoginError;
+  browserOpenFailed?: boolean;
+  reauthRequired?: boolean;
+  authUrl?: string;
+}
+
 export const AUTH_STAGES = [
   'attempt_started', 'device_auth_create_result', 'activation_ready', 'browser_open_result',
   'device_authorization_result', 'token_exchange_result', 'credential_persist_result',

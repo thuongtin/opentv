@@ -1,0 +1,27 @@
+# Keep a fallback for workspaces where the generated PreToolUse hook is not trusted.
+unsafe_options = ["--force", "-f", "--mirror", "--all", "--delete", "-d"]
+main_refs = ["main", "refs/heads/main", "HEAD:main", "HEAD:refs/heads/main", "main:main", "main:refs/heads/main", ":main", ":refs/heads/main"]
+
+prefix_rule(
+    pattern = ["git", "push", unsafe_options],
+    decision = "forbidden",
+    justification = "Do not force, mirror, push all branches or delete remote branches.",
+    match = ["git push --force origin topic", "git push --mirror", "git push -d origin topic"],
+    not_match = ["git push", "git push --force-with-lease origin topic"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", "origin", unsafe_options + main_refs],
+    decision = "forbidden",
+    justification = "Use a topic branch and a pull request. Do not overwrite or delete remote branches.",
+    match = ["git push origin main", "git push origin HEAD:refs/heads/main", "git push origin --delete topic", "git push origin -f topic"],
+    not_match = ["git push origin topic", "git push origin HEAD:refs/heads/topic"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["-u", "--set-upstream", "--no-follow-tags"], "origin", unsafe_options + main_refs],
+    decision = "forbidden",
+    justification = "Use a topic branch and a pull request. Do not overwrite or delete remote branches.",
+    match = ["git push -u origin main", "git push --no-follow-tags origin HEAD:refs/heads/main"],
+    not_match = ["git push -u origin topic", "git push --no-follow-tags origin HEAD:refs/heads/topic"],
+)

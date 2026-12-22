@@ -1,4 +1,5 @@
 import type { CreateSessionInput, UpdateAgentSessionPatch } from '@shared/agent-session-utils';
+import type { Locale } from '../i18n/locale';
 import type { StitchOptions } from './stitch-options';
 import { BRAND } from '../../../shared/brand.ts';
 import type { RunConfirmation, RunReview } from '@shared/run-review';
@@ -622,18 +623,17 @@ export const api = {
   },
 
   async stitchCanvas(
-    projectId: string,
-    canvasId: string,
-    opts?: StitchOptions,
-    onSubmitted?: (job: WorkflowJob) => void,
+    projectId: string, canvasId: string, opts?: StitchOptions,
+    onSubmitted?: (job: WorkflowJob) => void, locale?: Locale,
   ): Promise<{ job?: WorkflowJob; asset?: AssetItem; canvas?: CanvasDocument }> {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/stitch`, {
       method: 'POST',
+      headers: locale ? { 'Accept-Language': locale } : undefined,
       body: JSON.stringify(opts ?? {}),
     }, onSubmitted);
   },
 
-  exportJobResult<T>(job: WorkflowJob) {
+  exportJobResult<T>(job: Pick<WorkflowJob, 'id' | 'projectId'>) {
     return request<{ result?: T }>(`/jobs/${encodeURIComponent(job.id)}?projectId=${encodeURIComponent(job.projectId)}`, { cache: 'no-store' });
   },
 
@@ -796,8 +796,8 @@ export const api = {
     return unwrap<UsageAnalyticsSummary>(data, 'summary');
   },
 
-  async listProviders(): Promise<ProviderConfig[]> {
-    const data = await request<unknown>('/providers');
+  async listProviders(signal?: AbortSignal): Promise<ProviderConfig[]> {
+    const data = await request<unknown>('/providers', { signal });
     return unwrap<ProviderConfig[]>(data, 'providers');
   },
 

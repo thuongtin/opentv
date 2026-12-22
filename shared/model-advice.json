@@ -1,0 +1,18 @@
+{
+  "zh-CN": {
+    "editing_unsupported": "当前渠道不支持参考图编辑。",
+    "separator": "",
+    "suggestion": "可改用 {name} 的 {model}。",
+    "account": "运行时素材将发送至 {name}，由 OpenDesign 工作区计费。",
+    "provider": "运行时素材将发送至 {name}，由该渠道计费。",
+    "select": "切换模型"
+  },
+  "en-US": {
+    "editing_unsupported": "This provider does not support reference image editing.",
+    "separator": " ",
+    "suggestion": "Try {model} from {name}.",
+    "account": "When you run, assets go to {name}. Your OpenDesign workspace is billed.",
+    "provider": "When you run, assets go to {name}, which handles billing.",
+    "select": "Switch model"
+  }
+}

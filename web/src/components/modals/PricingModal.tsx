@@ -1,3 +1,4 @@
+import { LoginButton } from '../common/LoginButton';
 import { BRAND } from '@shared/brand';
 import { ModalDialog, ModalTitle } from './ModalDialog';
 import { useCallback, useState } from 'react';
@@ -279,7 +280,7 @@ export function PricingModal({ triggerHookId }: { triggerHookId?: OpenTvHookId }
                   </WorkspaceBillingActions>
                 ) : (
                   <>
-                    <Button
+                    <LoginButton
                       type="button"
                       variant="primary"
                       size="lg"
@@ -288,7 +289,7 @@ export function PricingModal({ triggerHookId }: { triggerHookId?: OpenTvHookId }
                       onClick={() => void loginOpenDesign({ hookId: 'pricing_modal_signin', entryId })}
                     >
                       <span>{isZh ? '登录开通 OpenDesign Cloud' : 'Sign in to OpenDesign Cloud'}</span>
-                    </Button>
+                    </LoginButton>
                     <AttributedOutboundLink
                       targetKind="pricing"
                       hookId="pricing_modal_plans"

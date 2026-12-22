@@ -1,3 +1,4 @@
+import referenceLabels from './reference-labels.json' with { type: 'json' };
 import type { NodeType } from './types.ts';
 
 export type PortChannel = 'text' | 'image' | 'video' | 'audio';
@@ -84,7 +85,7 @@ export function getNodeInputPorts(nodeType: NodeType, mode?: string): PortSpec[]
         normalizedMode === 'v2v'
       ) {
         return [
-          { id: 'video', channel: 'video', labelZh: '参考视频', labelEn: 'Reference Video' },
+          { id: 'video', channel: 'video', labelZh: '参考视频', labelEn: 'Reference video' },
           { id: 'ref_image', channel: 'image', labelZh: '风格参考图', labelEn: 'Style Reference', multiple: true },
           { id: 'prompt', channel: 'text', labelZh: '提示词', labelEn: 'Prompt', multiple: true },
         ];
@@ -107,6 +108,8 @@ export function getNodeInputPorts(nodeType: NodeType, mode?: string): PortSpec[]
       ) {
         return [
           { id: 'ref_image', channel: 'image', labelZh: '参考图', labelEn: 'Reference Image', multiple: true },
+          { id: 'ref_video', channel: 'video', ...referenceLabels.video, multiple: true },
+          { id: 'ref_audio', channel: 'audio', ...referenceLabels.audio, multiple: true },
           { id: 'prompt', channel: 'text', labelZh: '提示词', labelEn: 'Prompt', multiple: true },
         ];
       }

@@ -13,6 +13,7 @@ import { viMisc } from './catalog-misc.ts';
 import { viInteractive } from './catalog-interactive.ts';
 import { viAgentTools } from './catalog-agent-tools.ts';
 import { viSharedCopy } from './catalog-shared-copy.ts';
+import { viUpstream019 } from './catalog-upstream-0-1-9.ts';
 
 /**
  * English source text -> Vietnamese. Placeholders `{0}`, `{1}` mark template
@@ -35,4 +36,5 @@ export const viCatalog: Record<string, string> = {
   ...viLocalH3,
   ...viSharedCopy,
   ...viAgentTools,
+  ...viUpstream019,
 };

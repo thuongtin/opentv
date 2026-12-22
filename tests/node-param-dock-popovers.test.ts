@@ -368,8 +368,7 @@ describe('NodeParamDock popover positioning & dismissal regressions (OPEND-7065,
   it('OPEND-7349: locates each invalid image without covering the node actions or dock', async t => {
     const chromePath = resolveChromePath();
     if (!existsSync(path.join(WEB_DIST_DIR, 'index.html')) || !chromePath) {
-      t.skip('Requires built web/dist and local Chrome binary');
-      return;
+      return t.skip('Requires built web/dist and local Chrome binary');
     }
     const root = await makeTempDir('opentv-workflow-errors-');
     useLocalTestAccount(t, root);
@@ -418,9 +417,9 @@ describe('NodeParamDock popover positioning & dismissal regressions (OPEND-7065,
         };
       });
       assert.deepEqual(layout, { clear: true, label: `#${number} image`, title: `#${number} image` });
+      await page.waitForSelector('[data-run-input="prompt"] .otv-dock-prompt-input:focus');
     };
-    await page.waitForSelector('.otv-bar-run-btn:enabled');
-    await page.click('.otv-bar-run-btn');
+    await page.locator('.otv-bar-run-btn:enabled').click();
     await check('first', 1);
     await page.click(`${action}:nth-child(2)`);
     await check('second', 2);
@@ -436,6 +435,7 @@ describe('NodeParamDock popover positioning & dismissal regressions (OPEND-7065,
     await page.waitForSelector(`${action}:only-child`);
     await check('second', 2);
     assert.equal(await page.$$eval('.preflight-error', nodes => nodes.length), 1);
+    await page.click('.react-flow__node.selected .otv-node-eyebrow-title');
     await page.keyboard.down('Control');
     await page.keyboard.press('c');
     await page.keyboard.up('Control');

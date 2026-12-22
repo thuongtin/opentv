@@ -1,5 +1,7 @@
+import { magnificVideo } from '../../../shared/video-upscale.ts';
 import type { AccountStatus, CanvasNode, ModelDescriptor, ProviderConfig } from '../../../shared/types.ts';
-import { isArkProvider, isArkVideoModel, missingArkKey, requiresCompatibleKey } from '../../../shared/compatible-provider.ts';
+import { compatibleVideoProtocol, permitsOpenAIVideo, isArkProvider, isManualCompatibleModel, missingArkKey, requiresCompatibleKey } from '../../../shared/compatible-provider.ts';
+import { normalizeVideoMode } from '../../../shared/node-validation.ts';
 import { isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
 
 const LOCAL_ONLY_NODE_TYPES = new Set<CanvasNode['type']>([
@@ -51,35 +53,44 @@ function isRemoteByokReady(provider: ProviderConfig): boolean {
   return Boolean(provider.hasApiKey || provider.apiKey?.trim());
 }
 
-function isArkCompatibleVideoReady(
+function isCompatibleVideoReady(
   provider: ProviderConfig,
   node?: CanvasNode,
   models?: readonly ModelDescriptor[],
 ): boolean {
   const baseUrl = provider.baseUrl?.trim();
-  if (!baseUrl) return false;
-  if (!provider.hasApiKey && !provider.apiKey?.trim()) return false;
+  if (!baseUrl || (!provider.hasApiKey && !provider.apiKey?.trim())) return false;
   const nodeModel = node?.data.model?.trim();
-  if (nodeModel && isArkVideoModel(provider.id, baseUrl, nodeModel)) return true;
-  if (
-    provider.customModels?.some(
-      (model) => model.modality === 'video' && isArkVideoModel(provider.id, baseUrl, model.id),
-    )
-  ) {
-    return true;
-  }
-  if (
-    models?.some(
-      (model) =>
-        model.providerId === provider.id &&
-        model.modality === 'video' &&
-        model.available !== false &&
-        isArkVideoModel(provider.id, baseUrl, model.id),
-    )
-  ) {
-    return true;
-  }
-  return false;
+  if (node?.data.providerId && node.data.providerId !== provider.id) return false;
+  const matches = (model: ModelDescriptor) => !nodeModel || nodeModel === model.id ||
+    nodeModel === provider.id + '/' + model.id || model.aliases?.some(alias => alias.toLowerCase() === nodeModel.toLowerCase());
+  const available = (model: ModelDescriptor) => {
+    const info = model.compatible;
+    const protocol = compatibleVideoProtocol(provider.id, baseUrl, model.id, info?.declared?.protocol);
+    const mode = normalizeVideoMode(node?.data.mode, nodeModel);
+    if (mode === 'lipsync' && protocol !== 'sync-lipsync') return false;
+    if (protocol === 'sync-lipsync' && (node && mode !== 'lipsync' ||
+        info?.declared?.maxInputVideos === 0 || info?.declared?.maxInputAudios === 0 || model.capabilities?.maxInputVideos === 0)) return false;
+    // Older automatic overrides stored 'unsupported' before the catalog was resolved.
+    const expected = info?.source === 'manual' ? info.declared?.protocol : info?.protocol;
+    if (protocol === 'openrouter-video-upscale' || protocol === 'runway-video-upscale') {
+      if ((expected && expected !== protocol) || info?.declared.maxInputVideos === 0 || model.capabilities?.maxInputVideos === 0 ||
+          (node && (node.data.mode !== 'upscale' || node.data.providerId !== provider.id))) return false;
+    }
+    if (node?.data.mode === 'upscale' && protocol !== 'openrouter-video-upscale' && protocol !== 'runway-video-upscale') return false;
+    if (protocol === 'openai-videos' && !permitsOpenAIVideo(model.id, info?.declared?.protocol)) return false;
+    return model.modality === 'video' && model.available !== false && protocol !== 'unsupported' &&
+      info?.declared?.available !== false && (!expected || expected === protocol);
+  };
+  const manual = provider.customModels?.filter(model => isManualCompatibleModel(model) && matches(model)) ?? [];
+  if (nodeModel && manual.length && !manual.some(available)) return false;
+  const catalog = models?.filter(model => model.providerId === provider.id);
+  if (catalog?.length) return catalog.some(model => matches(model) && available(model));
+  if (manual.some(available)) return true;
+  if (!nodeModel) return false;
+  const bare = nodeModel.startsWith(provider.id + '/') ? nodeModel.slice(provider.id.length + 1) : nodeModel;
+  const protocol = compatibleVideoProtocol(provider.id, baseUrl, bare);
+  return protocol === 'ark-video' || protocol === 'agnes-video';
 }
 
 function providerCoversNodeType(
@@ -89,9 +100,10 @@ function providerCoversNodeType(
   models?: readonly ModelDescriptor[],
 ): boolean {
   if (!isRemoteByokReady(provider)) return false;
-  // OpenAI-compatible endpoints only support video generation for Ark Seedance endpoints (OPEND-7131 / OPEND-7156).
+  if (provider.kind === 'runway') return node?.data.providerId === provider.id &&
+    (nodeType === 'image' || (nodeType === 'video' && node.data.model === magnificVideo && node.data.mode === 'upscale'));
   if (nodeType === 'video' && provider.kind === 'openai-compatible') {
-    return isArkCompatibleVideoReady(provider, node, models);
+    return isCompatibleVideoReady(provider, node, models);
   }
   // Media-only providers (fal / wavespeed) do not support text/script/director LLM runs.
   if (
@@ -128,6 +140,8 @@ function isCoveredByRemoteProviderForNode(
   providers: readonly ProviderConfig[],
   models?: readonly ModelDescriptor[],
 ): boolean {
+  const pinned = node.type === 'video' && providers.find(p => p.id === node.data.providerId);
+  if (pinned && pinned.kind === 'openai-compatible') return providerCoversNodeType(node.type, pinned, node, models);
   const signedIn = isOpenDesignAccountEnabled(accountStatus, providers);
   if (setupProvider(node, providers) === 'Volcengine Ark') {
     const { model, providerId } = node.data;
