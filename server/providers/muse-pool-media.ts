@@ -59,7 +59,10 @@ export interface MusePoolVideoGenerationOptions extends MusePoolReconnectOptions
   requestId?: string;
   signal?: AbortSignal;
   pollIntervalMs?: number;
+  /** Render budget; time in the gateway queue does not count. */
   timeoutMs?: number;
+  /** Longest wait in the gateway queue. Defaults to MUSE_POOL_VIDEO_QUEUE_LIMIT_MS. */
+  queueTimeoutMs?: number;
   onProgress?: (status: string) => void | Promise<void>;
   resolveMedia: (
     input: string | Buffer,

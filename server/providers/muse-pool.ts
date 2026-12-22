@@ -50,6 +50,7 @@ import {
   musePoolSubmitUncertainMessage,
   musePoolSubmitUnreachableMessage,
 } from './muse-pool-reconnect.ts';
+import { isMusePoolJobWaiting, MUSE_POOL_VIDEO_QUEUE_LIMIT_MS } from './muse-pool-queue.ts';
 
 export {
   clampMusePoolDuration,
@@ -76,9 +77,9 @@ export {
 };
 
 // Muse Accounts answers POST /v1/images/generations synchronously and gives the
-// image generation up to 240 s, plus any time spent waiting for a free account.
-// A shorter client timeout aborts jobs the gateway is still running.
-export const MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS = 6 * 60_000;
+// image generation up to 240 s, plus any time spent in its queue, which it does
+// not report. A shorter client timeout aborts jobs that are still waiting there.
+export const MUSE_POOL_IMAGE_REQUEST_TIMEOUT_MS = 60 * 60_000;
 
 export async function musePoolLoopbackRequest(
   input: string | URL,
@@ -420,13 +421,17 @@ export async function generateViaMusePoolVideo(
   // that the job never reached the upstream service.
   const pollJob = async (initial: MusePoolVideoJobResponse, id: string): Promise<MusePoolGenerationResult | 'resubmit'> => {
     let job = initial;
-    deadline = Date.now() + (opts.timeoutMs ?? 15 * 60_000);
+    const renderBudgetMs = opts.timeoutMs ?? 15 * 60_000;
+    const queueLimit = Date.now() + (opts.queueTimeoutMs ?? MUSE_POOL_VIDEO_QUEUE_LIMIT_MS);
+    deadline = Date.now() + renderBudgetMs;
     let pollDelayMs = Math.max(5, opts.pollIntervalMs ?? 250);
     const maxPollDelayMs = opts.pollIntervalMs !== undefined ? Math.max(5, opts.pollIntervalMs) : 1_500;
 
     while (Date.now() < deadline) {
       if (opts.signal?.aborted) throw cancelledError();
       const status = (job.status || '').toLowerCase();
+      // The render budget starts when the job leaves the gateway queue.
+      if (isMusePoolJobWaiting(job) && Date.now() < queueLimit) deadline = Date.now() + renderBudgetMs;
       if (status === 'cancelled' || status === 'canceled') {
         throw new Error(musePoolJobStoppedMessage(id));
       }

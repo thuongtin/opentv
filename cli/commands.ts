@@ -86,7 +86,7 @@ export function renderMainHelp(): string {
     '  opentv model list [--modality ...] [--available-only] [--query ...]',
     '  opentv asset list | import <path> [--create-node] [--attach <nodeId>]',
     '  opentv media inspect <nodeId|path>',
-    '  opentv run [nodeId...] [--all] [--dry-run] [--open]',
+    '  opentv run [nodeId...] [--all] [--concurrency 1-100] [--dry-run] [--open]',
     '  opentv job list | get <jobId> [--wait] | cancel <jobId>',
     '  opentv stitch --clip <path>... [--input <file|->] [--subtitles <srt>] [--output <name>]',
     '  opentv template list | use <templateId> [--use]',

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { loopbackFetch } from '../server/loopback-fetch.ts';
 import { generateLocalImage, generateLocalVideo } from '../server/providers/local-video.ts';
 import { createRequestSignal } from '../server/providers/muse-pool-media.ts';
+import { isMusePoolJobWaiting } from '../server/providers/muse-pool-queue.ts';
 import {
   classifyMusePoolTransportError,
   MUSE_POOL_RECONNECT_PROGRESS,
@@ -73,6 +74,8 @@ class FakeGateway {
   pollsToComplete = 3;
   onPost: PostHook | null = null;
   onPoll: PollHook | null = null;
+  /** Polls for which a job stays in the gateway queue instead of rendering. */
+  queuedPolls = 0;
   onImage: ((res: http.ServerResponse) => boolean) | null = null;
 
   createJob(id: string): FakeJob {
@@ -125,8 +128,14 @@ class FakeGateway {
       job.polls += 1;
       this.onPoll?.(job);
       if (job.status !== 'completed' && job.status !== 'failed' && job.status !== 'cancelled') {
-        job.status = job.polls >= this.pollsToComplete ? 'completed' : 'in_progress';
-        job.progress = job.status === 'completed' ? 100 : Math.min(99, job.polls * 20);
+        if (job.polls <= this.queuedPolls) {
+          // First waiting for a media slot, then holding one without an account.
+          job.status = job.polls * 2 <= this.queuedPolls ? 'queued' : 'in_progress';
+          job.progress = job.status === 'queued' ? 0 : 5;
+        } else {
+          job.status = job.polls >= this.pollsToComplete ? 'completed' : 'in_progress';
+          job.progress = job.status === 'completed' ? 100 : Math.min(99, job.polls * 20);
+        }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ id: job.id, status: job.status, progress: job.progress, ...(job.error ? { error: job.error } : {}) }));
@@ -578,5 +587,36 @@ describe('Muse Pool reconnect: properties', () => {
       // sanitizeMusePoolErrorDetail cuts provider errors at 240 characters.
       assert.ok(message.length <= 240, message);
     }
+  });
+});
+
+describe('Muse Pool gateway queue', () => {
+  it('does not spend the render budget while the job waits for a slot or an account', async () => {
+    const gw = await newGateway();
+    gw.queuedPolls = 60;
+    gw.pollsToComplete = 62;
+    const started = Date.now();
+    const res = await video(gw, { timeoutMs: 150 });
+    assert.ok(Date.now() - started > 150, 'the queue wait must outlast the render budget');
+    assert.deepEqual(res.outputs[0].buffer, SYNTHETIC_MP4);
+    assert.equal(gw.posts.length, 1);
+  });
+
+  it('still times out a job that renders too long or never leaves the queue', async () => {
+    const rendering = await newGateway();
+    rendering.pollsToComplete = Number.POSITIVE_INFINITY;
+    const stuck = await newGateway();
+    stuck.queuedPolls = Number.POSITIVE_INFINITY;
+    await Promise.all([
+      assert.rejects(video(rendering, { timeoutMs: 60 }), /timed out/),
+      assert.rejects(video(stuck, { timeoutMs: 60, queueTimeoutMs: 60 }), /timed out/),
+    ]);
+  });
+
+  it('counts a job as waiting until it starts uploading', () => {
+    for (const [status, progress, waiting] of [
+      ['queued', 0, true], ['in_progress', 5, true], ['in_progress', 10, false], ['in_progress', 30, false],
+      ['completed', 100, false], ['failed', 0, false],
+    ] as const) assert.equal(isMusePoolJobWaiting({ status, progress }), waiting, `${status} ${progress}`);
   });
 });

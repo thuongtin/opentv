@@ -1,4 +1,5 @@
 import { referenceProtocol, type ReferenceReview } from '../../shared/video-references.ts';
+import { FIXED_WORKFLOW_CONCURRENCY, resolveWorkflowConcurrency } from '../../shared/workflow-concurrency.ts';
 import { workflowLevels, referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { usesRunway, type UpscaleReview } from '../../shared/runway.ts';
 import { imageAspectRatio } from '../../shared/image-ratios.ts';
@@ -18,6 +19,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { type ExpectedVideoSpecs, type VideoSpec, parseWorkflowScope } from '../../shared/workflow-scope.ts';
 import { editorRenderSettings } from './editor-render.ts';
+import { runNodePool } from './node-pool.ts';
 import { repairOnce } from '../remake/retake.ts';
 import { captureEnding, filmSequence, noteEnding, priorState, productionSequence, reviewFilm, shootingSchedule } from '../remake/production-review.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
@@ -3892,8 +3894,7 @@ export class WorkflowExecutor {
       throw new NodeValidationError('Check the source and reattach the PNG mask.');
     }
     const totalNodes = levels.reduce((acc, lvl) => acc + lvl.length, 0);
-    const requestedConcurrency = options.concurrency ?? 3;
-    const concurrency = Number.isInteger(requestedConcurrency) ? Math.max(1, Math.min(4, requestedConcurrency)) : 3;
+    const concurrency = resolveWorkflowConcurrency(options.concurrency);
     for (const node of levels.flat()) if (!restoreOnlyVideoOrder(project, initialCanvas, node)) requireUpscaleReview(node, options);
     const stopOnError = guarded || (options.stopOnError ?? !isAdaptation);
 
@@ -4426,9 +4427,10 @@ export class WorkflowExecutor {
 
         try {
           if (isAdaptationImageBatch) {
-            for (let i = 0; i < ready.length; i += levelConcurrency) {
+            const batchSize = Math.min(levelConcurrency, FIXED_WORKFLOW_CONCURRENCY);
+            for (let i = 0; i < ready.length; i += batchSize) {
               signal.throwIfAborted();
-              const batch = ready.slice(i, i + levelConcurrency);
+              const batch = ready.slice(i, i + batchSize);
               await Promise.all(batch.map((node) => runSingleReadyNode(node)));
               if (hasPendingThrow) break;
               signal.throwIfAborted();
@@ -4456,16 +4458,8 @@ export class WorkflowExecutor {
               prevQueueEntry = entered.promise;
               return waitTurn.then(() => runSingleReadyNode(node, () => entered.resolve()));
             });
-            let nextPoolIndex = 0;
-            const workerCount = Math.min(levelConcurrency, pooledNodes.length);
-            const poolWorkers = Array.from({ length: workerCount }, async () => {
-              while (nextPoolIndex < pooledNodes.length) {
-                if (signal.aborted || stopQueuedController.signal.aborted || hasPendingThrow) break;
-                const node = pooledNodes[nextPoolIndex++];
-                await runSingleReadyNode(node);
-              }
-            });
-            await Promise.all([...directPromises, ...poolWorkers]);
+            const stopped = () => signal.aborted || stopQueuedController.signal.aborted || hasPendingThrow;
+            await Promise.all([...directPromises, runNodePool(pooledNodes, levelConcurrency, stopped, node => runSingleReadyNode(node))]);
           }
         } finally {
           const cleanupPatch = new Map<

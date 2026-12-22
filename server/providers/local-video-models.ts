@@ -34,6 +34,8 @@ export interface LocalVideoGenerationOptions extends MusePoolReconnectOptions {
   signal?: AbortSignal;
   pollIntervalMs?: number;
   timeoutMs?: number;
+  /** Muse Pool only: longest wait in the gateway queue. */
+  queueTimeoutMs?: number;
   onProgress?: (status: string) => void | Promise<void>;
 }
 

@@ -133,7 +133,36 @@ Pick `muse-pool/muse-spark`, `muse-pool/muse-image-2.0` or
 above. Agents connected over MCP can do the same with `opentv_add_node`
 (`providerId: "muse-pool"`) followed by `opentv_run_node` and
 `opentv_get_job`. Video clips are 6 seconds. OpenTV polls a video job for up to
-15 minutes and then downloads the MP4 into the project folder.
+15 minutes and then downloads the MP4 into the project folder. Time the job
+spends in the Muse Accounts queue does not count toward those 15 minutes.
+
+### Run several jobs at once
+
+A workflow run starts 3 nodes at once by default. Choose 1 to 100 with
+`concurrency`; upstream stops at 4. 100 matches the media ceiling in Muse
+Accounts, which queues whatever is above its own `maxMediaConcurrency` setting
+(**Pool Monitor**, Policy card), so raise that too. For example, 6 videos at once:
+
+```sh
+opentv run --project PROJECT_ID --canvas CANVAS_ID --all --concurrency 6
+```
+
+- MCP: `opentv_run_workflow` with
+  `{"projectId": "...", "canvasId": "...", "nodeIds": ["...six ids..."], "concurrency": 6}`.
+  `opentv_batch_build_workflow` only builds the nodes and has no such option.
+- HTTP: `POST /api/projects/PROJECT_ID/canvases/CANVAS_ID/run` with
+  `{"nodeIds": ["...six ids..."], "concurrency": 6, "stopOnError": false}`.
+- The canvas UI sends no value, so it uses the default of 3.
+
+Only nodes that do not depend on each other run together. When one job fails,
+the jobs already running finish and are saved. With `stopOnError` (the default
+for MCP and HTTP runs) nodes that have not started yet are skipped.
+
+Some work keeps a fixed limit whatever you choose: 4 editor renders (FFmpeg) and
+4 local H3 videos, because they run on this computer; 4 images per batch in drama
+adaptation, so a broken model stops early; and OpenDesign videos, which follow
+the limit learned from the workspace. Other cloud providers have no queue here
+and may answer 429, so stay at 4 or below with them.
 
 ## 5. Troubleshooting
 
@@ -142,7 +171,7 @@ above. Agents connected over MCP can do the same with `opentv_add_node`
 | `HTTP 401` from the gateway or the provider test | Missing or rotated token | Copy the current token from the Pool view and save the provider again |
 | `ECONNREFUSED 127.0.0.1:8317`, or a node stuck on "Waiting for Muse Accounts to reconnect" | Gateway is off or Muse Accounts is not running | Start Muse Accounts and switch the gateway on. A waiting node continues by itself for up to 10 minutes |
 | `Muse protocol: identity_unverified` on chat | The leased account has no verified Muse viewer id. Accounts added without a web sign-in can lack it. The gateway marks it not retryable | Sign the account in again through the web login in Muse Accounts so it records the viewer id, or exclude that account |
-| Image fails with `The operation was aborted` | The gateway answers image requests only when the image is ready. It allows 240 s plus queue time | Update OpenTV to a build that waits 6 minutes for images, and check `/v1/pool/status` for a stuck job |
+| Image fails with `The operation was aborted` | The gateway answers image requests only when the image is ready. It allows 240 s plus queue time | OpenTV waits up to 60 minutes, queue time included. Run fewer images at once, or check `/v1/pool/status` for a stuck job |
 | `QUOTA_DEPLETED`, `VIDEO_WEEKLY_LIMIT`, `VIDEO_ROLLING_LIMIT` | Account limits reached | Wait for the reset or add accounts. Retrying immediately does not help |
 | `GEO_BLOCKED`, `CONTENT_MODERATION` | Muse refused the request | Do not retry the same prompt. Change the prompt or the account region |
 | Every job lands on the same account, or `NO_ELIGIBLE_ACCOUNT` | The other accounts are excluded, or their page is open in a Muse Accounts window | Check `/v1/pool/status`, then close or switch away from that account's page |
@@ -221,6 +250,9 @@ into:
 | `server/agents/pi-*.ts`, `server/agents/text-target.ts`, `server/index.ts` | chat through the gateway with redirects refused |
 | `server/skills/store.ts`, `scripts/skills-catalog.ts`, `shared/skill-catalog.ts`, `skills/catalog.json` | the bundled `cinematic-video-master` skill |
 | `README.md` | one line linking to this guide |
+| `server/workflows/executor.ts` | `resolveWorkflowConcurrency()` instead of `Math.min(4, ...)`, `runNodePool()` instead of the inline worker pool, and `FIXED_WORKFLOW_CONCURRENCY` for adaptation image batches |
+| `server/mcp/tools.ts`, `server/agents/runtime.ts`, `shared/workflow-scope.ts` | the 1-100 range and hint on `concurrency` |
+| `server/providers/local-video.ts` | `reserveH3Run()` instead of `reserveH3('use')`, so H3 stays at 4 processes |
 
 Keep both sides: take upstream's change, then re-apply the muse-pool branch
 or entry on top. If `skills/catalog.json` conflicts, take upstream's version and
@@ -283,6 +315,11 @@ Record each sync here so the next one knows where to start
   image jobs too; the muse-pool image branch runs after `beforeDispatch`.
 - `npm run verify` blocks any growth of oversized files such as `store.ts`
   and `local-video.ts`. Put new muse-pool glue in a smaller module instead.
+- 2026-12-22: the fork raised the workflow limit from 4 to 100
+  (`shared/workflow-concurrency.ts`). If a sync brings `Math.min(4, ...)` or
+  `.max(8)` back, `tests/workflow-concurrency.test.ts` fails. Keep the fork's
+  side, and check whether upstream added new work that runs on this computer
+  and needs `FIXED_WORKFLOW_CONCURRENCY`.
 
 ## 7. Build and install the macOS desktop app
 
