@@ -57,7 +57,7 @@ const TEMPLATE_TEXT: Record<string, TemplateText> = {
   },
 };
 
-/** Genre / category labels, keyed by the Han label the server sends. */
+/** Genre / category labels, keyed by the label the server sends (Chinese or English). */
 const CATEGORY: Record<string, string> = {
   '恋爱': 'Ngôn tình',
   '悬疑': 'Huyền nghi',
@@ -67,6 +67,12 @@ const CATEGORY: Record<string, string> = {
   '测评': 'Đánh giá',
   '营销': 'Marketing',
   '短剧': 'Phim ngắn',
+  Romance: 'Ngôn tình',
+  Suspense: 'Huyền nghi',
+  Historical: 'Cổ trang',
+  'Sci-Fi': 'Khoa học viễn tưởng',
+  Adventure: 'Phiêu lưu',
+  Quiz: 'Đánh giá',
 };
 
 const TAG: Record<string, string> = {
@@ -100,6 +106,14 @@ const TAG: Record<string, string> = {
   '种草营销': 'Marketing gợi mua',
   'AI 原声真片': 'Phim thật AI có tiếng gốc',
   '竖屏悬疑真片': 'Phim huyền nghi dọc chân thực',
+  'AI Video': 'Video AI',
+  'AI Sound Film': 'Phim thật AI có tiếng gốc',
+  'Vertical Thriller': 'Phim huyền nghi dọc chân thực',
+  'Affection HUD': 'Hảo cảm',
+  'Prop Drag': 'Kéo thả tín vật',
+  '5 Endings': '5 kết thúc',
+  Hotspots: 'Chọn điểm trên khung hình',
+  '8s Countdown': 'Đếm ngược 8 giây',
 };
 
 const HAN = /[\u3400-\u9fff]/;

@@ -22,7 +22,8 @@ export function localizeWorkflowTemplate(template: WorkflowTemplate, locale?: st
     template.i18n[trimmed] ??
     Object.entries(template.i18n).find(
       ([key]) => key.toLowerCase() === trimmed.toLowerCase() || (base && key.toLowerCase().startsWith(`${base}-`)),
-    )?.[1];
+    )?.[1] ??
+    (base === 'zh' ? undefined : (template.i18n.en ?? template.i18n['en-US']));
   if (!entry) return template;
   return {
     ...template,

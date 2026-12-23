@@ -255,6 +255,64 @@ export function parsePrismTemplatePublication(
   } as PrismTemplatePublicationDoc;
 }
 
+const CONTROL_TAG = /^(?:interactive-story$|ig-)/i;
+
+/**
+ * Row that supplies the visible text. Locales other than Chinese use their own row,
+ * then English, so an untranslated catalog never falls back to Chinese. Prompts,
+ * edges, bundles and models always stay with the primary row.
+ */
+function pickDisplayRow(
+  rows: Map<string, PrismTemplateRawCard> | undefined,
+  preferredLocale: string,
+): PrismTemplateRawCard | undefined {
+  if (!rows || /^zh\b/i.test(preferredLocale)) return undefined;
+  for (const wanted of [preferredLocale, 'en', 'en-US']) {
+    for (const [locale, row] of rows) {
+      if (locale.toLowerCase() !== wanted.toLowerCase()) continue;
+      if (row.isVisible !== false && typeof row.name === 'string' && row.name.trim()) return row;
+    }
+  }
+  return undefined;
+}
+
+function cleanTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return [];
+  return [...new Set(tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0))];
+}
+
+function withDisplayText(primary: PrismTemplateRawCard, display: PrismTemplateRawCard): PrismTemplateRawCard {
+  const labels = new Map<string, string>();
+  for (const node of display.workflow?.nodes ?? []) {
+    if (node?.id && typeof node.data?.label === 'string' && node.data.label.trim()) labels.set(node.id, node.data.label);
+  }
+  const visibleTags = cleanTags(display.tags).filter((tag) => !CONTROL_TAG.test(tag));
+  return {
+    ...primary,
+    name: display.name,
+    summary: display.summary || primary.summary,
+    badge: display.badge || primary.badge,
+    posterTag: display.posterTag || primary.posterTag,
+    durationLabel: display.durationLabel || primary.durationLabel,
+    episodesLabel: display.episodesLabel || primary.episodesLabel,
+    beats: display.beats?.length ? display.beats : primary.beats,
+    tags: visibleTags.length
+      ? [...cleanTags(primary.tags).filter((tag) => CONTROL_TAG.test(tag)), ...visibleTags]
+      : primary.tags,
+    ...(primary.workflow && Array.isArray(primary.workflow.nodes)
+      ? {
+          workflow: {
+            ...primary.workflow,
+            nodes: primary.workflow.nodes.map((node) => {
+              const label = labels.get(node.id);
+              return label ? { ...node, data: { ...node.data, label } } : node;
+            }),
+          },
+        }
+      : {}),
+  };
+}
+
 export function mapPrismPublicationToTemplates(
   pub: PrismTemplatePublicationDoc,
   preferredLocale = 'zh-CN',
@@ -288,8 +346,10 @@ export function mapPrismPublicationToTemplates(
   const results: WorkflowTemplate[] = [];
   for (const id of orderedIds) {
     const rows = byId.get(id);
-    const primary = rows?.get(primaryLocale) ?? rows?.get(pub.defaultLocale);
-    if (!primary || primary.isVisible === false) continue;
+    const source = rows?.get(primaryLocale) ?? rows?.get(pub.defaultLocale);
+    if (!source || source.isVisible === false) continue;
+    const display = pickDisplayRow(rows, preferredLocale);
+    const primary = display && display !== source ? withDisplayText(source, display) : source;
     if (typeof primary.name !== 'string' || !primary.name.trim()) continue;
 
     const category: WorkflowTemplateCategory = VALID_CATEGORIES.has(primary.category)
@@ -357,9 +417,7 @@ export function mapPrismPublicationToTemplates(
       category,
       kind: primary.kind,
       aspectRatio,
-      tags: Array.isArray(primary.tags)
-        ? [...new Set(primary.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0))]
-        : [],
+      tags: cleanTags(primary.tags),
       builtin: true,
       source: 'prism',
       author: primary.author || BRAND.displayName,

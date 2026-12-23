@@ -11,6 +11,7 @@ import {
   FEATURED_CANVAS_CASES, FEATURED_CATEGORIES as CATEGORIES, remixMetaLine, type FeaturedCanvasCase, type FeaturedCategory,
 } from '../../data/featuredCases';
 import { buildWorkspacePath } from '../../router/paths';
+import type { Locale } from '../../i18n/locale';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import { markCanvasPendingTemplateLayout } from '../canvas/useTemplateAutoLayout';
@@ -32,6 +33,14 @@ interface FeaturedTemplateWallProps {
 type ModeFilter = 'all' | 'canvas' | 'agent-remix';
 
 const HOME_VISIBLE_LIMIT = 18;
+/** Which catalog text fills the non-Chinese card fields for each UI locale. */
+const NON_HAN_TEXT_LOCALE: Record<Locale, string> = {
+  'zh-CN': 'en-US',
+  'en-US': 'en-US',
+  'ja-JP': 'en-US',
+  'ko-KR': 'en-US',
+  'vi-VN': 'vi-VN',
+};
 
 function mapTemplateCategory(cat: WorkflowTemplateCategory): Exclude<FeaturedCategory, 'recommended'> {
   switch (cat) {
@@ -92,7 +101,7 @@ export function FeaturedTemplateWall({
 
     const toFeaturedCase = (tpl: (typeof templates)[number]): FeaturedCanvasCase => {
       const local = fallbackByServerId.get(tpl.id);
-      const en = tpl.i18n?.['en-US'];
+      const en = tpl.i18n?.[NON_HAN_TEXT_LOCALE[locale]] ?? tpl.i18n?.['en-US'] ?? tpl.i18n?.en;
       const cn = tpl.i18n?.['zh-CN'];
       const mappedCategory = mapTemplateCategory(tpl.category);
       const kind: FeaturedCanvasCase['kind'] =
@@ -189,7 +198,7 @@ export function FeaturedTemplateWall({
       const diff = rankTemplate(a) - rankTemplate(b);
       return diff !== 0 ? diff : 0;
     });
-  }, [templates]);
+  }, [templates, locale]);
 
   // Resolve explicit modal previews/deep links (?template=...) against the visible catalog first,
   // then legacy inline cases so previously shared links still open while staying hidden from lists.
