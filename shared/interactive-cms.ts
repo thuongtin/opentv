@@ -185,7 +185,7 @@ function resolveGenreLabel(genreSlug: string | undefined, locale: string): strin
     ? interactiveCopy.genres[key]
     : undefined;
   if (!entry) return genreSlug;
-  return locale.toLowerCase().startsWith('en') ? entry.en : entry.zh;
+  return locale.toLowerCase().startsWith('zh') ? entry.zh : entry.en;
 }
 
 export function workflowTemplateToInteractiveMeta(

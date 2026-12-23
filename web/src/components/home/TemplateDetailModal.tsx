@@ -34,6 +34,7 @@ import {
   resolveTemplateMode,
   shouldShowWorkflowNodes,
   type ResolvedTemplateMode,
+  isMultiEpisodeLabel,
 } from './templateHelpers';
 import { TemplateCoverImage } from './TemplateCoverImage';
 import { LazyStyle } from '@/components/common/LazyStyle';
@@ -696,11 +697,7 @@ export function TemplateDetailModal({
     }
   };
 
-  const isMultiEpisode = Boolean(
-    item?.episodesLabel &&
-    !/^(单集|第[一1][集话章])$/.test(item.episodesLabel.trim()) &&
-    /连载|合集|全集|季|\d+\s*[-–~]\s*\d+\s*[集话章]|共\s*\d+\s*[集话章]|EP0?1\s*[-–/]/i.test(item.episodesLabel),
-  );
+  const isMultiEpisode = isMultiEpisodeLabel(item?.episodesLabel);
   const metric4Label = item?.durationLabel
     ? (zh ? '参考时长' : 'Duration')
     : item?.episodesLabel

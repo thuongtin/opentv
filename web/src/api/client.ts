@@ -4,6 +4,7 @@ import type { StitchOptions } from './stitch-options';
 import { BRAND } from '../../../shared/brand.ts';
 import type { RunConfirmation, RunReview } from '@shared/run-review';
 import { apiFetch, apiUrl } from './transport';
+import { localizeTemplates } from './localize-templates';
 import { ApiError, pollJob } from './job-poll';
 export { ApiError, JobCancelledError } from './job-poll';
 import { buildAssetUrl } from '@shared/asset-urls';
@@ -728,7 +729,7 @@ export const api = {
       qs ? `/templates?${qs}` : '/templates',
       opts?.refresh ? { cache: 'no-store' } : undefined,
     );
-    const templates = unwrap<WorkflowTemplate[]>(data, 'templates');
+    const templates = await localizeTemplates(unwrap<WorkflowTemplate[]>(data, 'templates'), opts?.locale);
     const syncError =
       data &&
       typeof data === 'object' &&
@@ -741,8 +742,7 @@ export const api = {
   },
 
   async listTemplates(opts?: { locale?: string; refresh?: boolean }): Promise<WorkflowTemplate[]> {
-    const { templates } = await this.listTemplatesWithStatus(opts);
-    return templates;
+    return (await this.listTemplatesWithStatus(opts)).templates;
   },
 
   async saveTemplate(input: {

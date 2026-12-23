@@ -93,3 +93,13 @@ export function formatModelLabel(raw: string): string {
     .map((word) => (word.length <= 2 ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
     .join(' ');
 }
+
+const SINGLE_EPISODE = /^(单集|第[一1][集话章])$/;
+// Serial markers in Chinese, English and Vietnamese catalog labels. A lone "Episode 4" or "Tập 4" is not serial.
+const SERIAL_EPISODES = /连载|合集|全集|季|\d+\s*[-–~]\s*\d+\s*[集话章]|共\s*\d+\s*[集话章]|EP0?1\s*[-–/]|series|serial|omnibus|collection|seasons?\b|complete|episodes?\s*\d+\s*[-–~]|\d+\s*episodes|trọn bộ|loạt tập|toàn tập|mùa|tập\s*\d+\s*[-–~]/iu;
+
+/** Whether a template's episode label describes a serial, so the modal links to the full series. */
+export function isMultiEpisodeLabel(label: string | undefined): boolean {
+  const value = label?.trim();
+  return Boolean(value && !SINGLE_EPISODE.test(value) && SERIAL_EPISODES.test(value));
+}
