@@ -1,3 +1,5 @@
+import { formatProgress, progressKey } from '../i18n/job-progress.ts';
+import type { Locale } from '../i18n/locale.ts';
 import copy from '../i18n/job-message-copy.json' with { type: 'json' };
 import { containsHan } from './serverErrorCopy.ts';
 
@@ -58,4 +60,9 @@ export function localizeJobMessage(raw: string | undefined, locale: string): str
   const status = STATUSES[text.toLowerCase().replace(/[\s-]+/g, '_')];
   if (status) return pick(status, locale).replace(/^./, (c) => c.toUpperCase());
   return pick(copy.generic as [string, string], locale);
+}
+
+/** Coded `progress.*` lines use the shared table. Other server text goes through the fork's line rules. */
+export function displayJobProgress(raw: string, locale: Locale): string {
+  return progressKey(raw) ? formatProgress(raw, locale) : localizeJobMessage(raw, locale) ?? raw;
 }

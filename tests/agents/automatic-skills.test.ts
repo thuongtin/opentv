@@ -18,11 +18,15 @@ async function fixture(t: TestContext) {
   await mkdir(path.dirname(config), { recursive: true });
   await writeFile(config, '# keep\n');
   await mkdir(agents, { recursive: true });
-  for (const name of ['opentv-director', 'another']) {
+  const skillsToInstall = ['opentv-director', 'another'];
+  for (const name of skillsToInstall) {
     const dir = path.join(repoRoot, 'skills', name);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'SKILL.md'), 'bundled');
   }
+  await writeFile(path.join(repoRoot, 'skills', 'catalog.json'), JSON.stringify({
+    skills: skillsToInstall.map(id => ({ id, author: { official: true } })),
+  }));
   const options = { home, env, repoRoot, applicationsDirs: [], isExecutable: () => false, appVersion: '0.1.2' };
   const other = path.join(agents, 'another', 'SKILL.md');
   const addAlias = async () => {
@@ -261,4 +265,80 @@ test('a malformed marker field cannot abort setup or authorize overwriting an ex
   await syncInstalledMcpHosts({ ...options, appVersion: '0.1.4' });
   await uninstallMcpHost({ ...options, host: 'codex' });
   assert.equal(await readFile(path.join(dir, 'SKILL.md'), 'utf8'), 'mine');
+});
+
+for (const scenario of ['edited', 'renamed', 'missing', 'linked']) {
+  test(`upgrade handles a managed skill with a ${scenario} file and keeps the host current`, async t => {
+    const { options, other, root } = await fixture(t);
+    const src = path.join(options.repoRoot, 'skills', 'another');
+    const dir = path.dirname(other);
+    await writeFile(path.join(src, 'old.md'), 'original');
+    await bootstrapDetectedMcpHosts(options);
+    await writeFile(path.join(src, 'SKILL.md'), 'updated');
+    if (scenario === 'edited') await writeFile(other, 'personal');
+    if (scenario === 'renamed') await fs.rename(path.join(src, 'old.md'), path.join(src, 'new.md'));
+    if (scenario === 'missing') await rm(other);
+    if (scenario === 'linked') await symlink(root, path.join(dir, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+    const next = { ...options, appVersion: '0.1.4' };
+    const result = await syncInstalledMcpHosts(next);
+    const preserved = scenario === 'edited' || scenario === 'linked';
+    assert.equal(result.skippedSkills.includes('another'), preserved);
+    assert.ok(result.updatedSkills.includes('opentv-director'));
+    assert.equal(await readFile(other, 'utf8'), scenario === 'edited' ? 'personal' : preserved ? 'bundled' : 'updated');
+    assert.equal((await inspectMcpHostStatuses(next)).hosts.codex.status, 'connected');
+    assert.deepEqual((await syncInstalledMcpHosts(next)).updatedSkills, []);
+    if (scenario === 'renamed') {
+      assert.ok(!existsSync(path.join(dir, 'old.md')));
+      assert.equal(await readFile(path.join(dir, 'new.md'), 'utf8'), 'original');
+      assert.ok((await syncInstalledMcpHosts({ ...next, appVersion: '0.1.5' })).updatedSkills.includes('another'));
+    }
+  });
+}
+
+test('a matching early MCP installation without digests migrates on upgrade', async t => {
+  const { options, agents, other } = await fixture(t);
+  await bootstrapDetectedMcpHosts(options);
+  const marker = path.join(agents, 'another', 'opentv-install.json');
+  await writeFile(marker, JSON.stringify({
+    managedBy: '@opentv/installer', installHome: options.home, repoRoot: options.repoRoot,
+    host: 'codex', appVersion: '0.1.2', updatedAt: '2026-11-10T00:00:00.000Z',
+  }));
+  const result = await syncInstalledMcpHosts({ ...options, appVersion: '0.1.3' });
+  assert.ok(result.updatedSkills.includes('another'));
+  assert.ok(JSON.parse(await readFile(marker, 'utf8')).files['SKILL.md']);
+  assert.equal(await readFile(other, 'utf8'), 'bundled');
+});
+
+test('marker paths use both separators and never schedule removals outside the skill', async t => {
+  const { stageSkill } = await import('../../server/mcp/install-transaction.ts');
+  const { readSkillMarker, markerFileName } = await import('../../server/mcp/skill-target.ts');
+  const { hash } = await import('../../server/agent-models/engine/io.ts');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'marker-paths-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = path.join(root, 'skill');
+  const src = path.join(root, 'src');
+  await mkdir(src);
+  await mkdir(path.join(target, 'refs'), { recursive: true });
+  const outside = path.join(root, 'outside');
+  await mkdir(outside);
+  await writeFile(path.join(outside, 'victim.md'), 'keep');
+  await symlink(outside, path.join(target, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  await writeFile(path.join(root, 'victim.md'), 'keep');
+  const old = path.join(target, 'refs', 'old.md');
+  await writeFile(old, 'keep');
+  for (const sep of ['/', path.win32.sep]) {
+    const names = ['../victim.md', 'link/victim.md', 'refs//old.md', 'refs/./old.md', '/victim.md',
+      'C:/victim.md', 'C:victim.md', 'refs/../victim.md', 'refs/old.md'].map(name => name.replaceAll('/', sep));
+    const files = Object.fromEntries(names.map(name => [name, hash('keep')]));
+    await writeFile(path.join(target, 'opentv-install.json'), JSON.stringify({ files }));
+    const changes = await stageSkill(src, target, {});
+    assert.deepEqual(changes.filter(c => c.after === null).map(c => c.file), [old]);
+    const marker = await readSkillMarker(target);
+    assert.deepEqual(Object.keys(marker!.files!).map(name => path.win32.normalize(name)), [
+      path.win32.join('link', 'victim.md'), path.win32.join('refs', 'old.md'),
+    ]);
+    assert.deepEqual(names.map(name => markerFileName(name, path.win32)), [
+      null, path.win32.join('link', 'victim.md'), null, null, null, null, null, null, path.win32.join('refs', 'old.md'),
+    ]);
+  }
 });

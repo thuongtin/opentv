@@ -989,7 +989,7 @@
   gap: var(--od-space-6);
 }
 
-.otv-node-error-summary {
+.otv-node-error-summary:not([data-wrap]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

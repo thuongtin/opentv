@@ -8,7 +8,7 @@ it('preserves mutually exclusive policy categories through redacted Link and med
   const input = { code: 'content_policy_violation', message: 'InputImageSensitiveContentDetected.PrivacyInformation' };
   const output = { code: 'OutputVideoSensitiveContentDetected.Other' };
   for (const [error, category] of [
-    [new OpenDesignMediaError('image', 403, JSON.stringify({ error: input })), 'input_policy_rejected'],
+    [new OpenDesignMediaError('image', 403, JSON.stringify({ error: input })), 'content_policy'],
     [new LinkError(403, { error: { code: 'input_policy', message: 'private' } }), 'input_policy_rejected'],
     [createOpenDesignTaskFailureError('video', 'failed', output), 'output_policy_rejected'],
     [new OpenDesignMediaError('video', 400, 'output_policy'), 'output_policy_rejected'],
@@ -80,7 +80,7 @@ it('uses the same moderation signals for UI, media and tracking', async () => {
   const { isContentSafetyError } = await import('../web/src/utils/errorDisplay.ts');
   for (const [signal, category] of [
     ['output_policy', 'output_policy_rejected'],
-    ['InputImageSensitiveContentDetected.PrivacyInformation', 'input_policy_rejected'],
+    ['InputImageSensitiveContentDetected.PrivacyInformation', 'content_policy'],
     ['input  policy', 'input_policy_rejected'],
     ['nsfw', 'content_policy'],
     ['safety_system', 'content_policy'],

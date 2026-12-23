@@ -1,3 +1,4 @@
+import { generationStep } from '../generation-tracking.ts';
 import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
 import { NodeValidationError } from '../../shared/node-validation.ts';
 import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
@@ -16,10 +17,12 @@ export interface VideoGenerationRequest {
   useModelResolution?: boolean;
   useModelDuration?: boolean;
   beforeDispatch?: BeforeVideoDispatch;
+  editReplacement?: ReturnType<typeof import('../workflows/video-orders.ts').editReplacement>;
   onDispatchRejected?: () => void;
   onTerminalError?: (error: unknown) => void;
   onQueueState?: (state: VideoQueueStateEvent) => Promise<void> | void;
   requiredProviderId?: string;
+  videoBatch?: import('../workflows/video-batch.ts').VideoBatchItem;
   onReceipt?: (receipt: VideoReceipt) => Promise<void>;
   model?: string;
   mode?: string;
@@ -56,13 +59,13 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
     const { checkReferenceReview } = await import('./reference-inputs.ts');
     checkReferenceReview(model, provider, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
   }
-  if (!edit) {
+  if (!edit) await generationStep('read', async () => {
     if (req.image) await validateProviderMediaInput(req.image, 'image', { signal: req.signal });
     if (req.lastImage) await validateProviderMediaInput(req.lastImage, 'image', { signal: req.signal });
     for (const ref of req.referenceImages ?? []) await validateProviderMediaInput(ref, 'image', { signal: req.signal, selfContained });
     if (req.video) await validateProviderMediaInput(req.video, 'video', { signal: req.signal });
     if (req.audio) await validateProviderMediaInput(req.audio, 'audio', { signal: req.signal });
-  }
+  });
 
   if (!req.referenceReview) return req.beforeDispatch;
   return async (submission, spec) => {

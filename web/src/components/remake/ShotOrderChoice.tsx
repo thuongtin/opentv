@@ -4,7 +4,7 @@ import { applyNodeOverrides } from '@shared/node-validation';
 import type { CanvasDocument, CanvasNode, ProjectMetadata, VideoOrder } from '@shared/types';
 import { outstandingVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
 import { api, ApiError } from '../../api/client';
-import { videoOrders } from '../../i18n/video-orders';
+import { replacementConfirmation, videoOrders } from '../../i18n/video-orders';
 import { useAppStore } from '../../store/useAppStore';
 
 export interface ShotRecovery {
@@ -68,7 +68,7 @@ interface ShotOrderChoiceProps {
 export function ShotOrderChoice({ number, order, busy, onCheck, onConfirmNew }: ShotOrderChoiceProps) {
   const copy = videoOrders[useAppStore(s => s.locale)];
   const confirm = async () => {
-    if (await useAppStore.getState().requestConfirmation(copy.confirmNewOnceWarning(order.taskId))) onConfirmNew();
+    if (await useAppStore.getState().requestConfirmation(...replacementConfirmation(copy, order))) onConfirmNew();
   };
   return (
     <div data-testid={'adapt-switched-order-' + number}

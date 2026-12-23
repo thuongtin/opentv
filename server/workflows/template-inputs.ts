@@ -4,7 +4,7 @@ import { link, rm, writeFile } from 'node:fs/promises';
 import { isTemplateMedia, mediaHealthKey } from '../../shared/media-refs.ts';
 import { collectConsumedNodeMediaRefs, formatMediaInputDiagnostics, NodeValidationError } from '../../shared/node-validation.ts';
 import { templateMediaErrors } from '../../shared/template-media-errors.ts';
-import type { CanvasDocument, CanvasNode, ProjectMetadata } from '../../shared/types.ts';
+import type { CanvasDocument, CanvasNode, ModelDescriptor, ProjectMetadata } from '../../shared/types.ts';
 import { assertValidMediaInputs } from '../media/validate-media.ts';
 import { cacheTemplateMedia } from '../media/template-media.ts';
 import { downloadTemplateBytes } from '../projects/prism-templates.ts';
@@ -12,17 +12,22 @@ import { templateMediaSource } from '../projects/asset-paths.ts';
 import { resolveInputAsset, type ProjectAccess } from '../projects/source-access.ts';
 import type { ProjectStore } from '../projects/store.ts';
 
+export function templateImageCachePath(ref: { url: string; relativePath: string }) {
+  const hash = createHash('sha256').update(ref.url).digest('hex');
+  return `assets/template-${hash}.${ref.relativePath.split('.').pop()}`;
+}
+
 // Resolve only consumed outputs on an execution snapshot. The original graph
 // keeps its external URLs; a second consumer can reuse the verified local file.
 export async function localizeTemplateInputs(
   store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode,
-  planned?: ReadonlySet<string>, access?: ProjectAccess, signal?: AbortSignal,
+  planned?: ReadonlySet<string>, access?: ProjectAccess, signal?: AbortSignal, model?: ModelDescriptor,
 ) {
   const sources = new Set(canvas.edges.filter(e => e.target === node.id && !planned?.has(e.source)).map(e => e.source));
   const candidates = canvas.nodes.filter(n => sources.has(n.id) && n.data.outputAssets?.some(isTemplateMedia));
   if (!candidates.length) return canvas;
   const consumed = new Set(collectConsumedNodeMediaRefs(canvas, node, {
-    entities: project.entities, plannedUpstreamNodeIds: planned,
+    entities: project.entities, plannedUpstreamNodeIds: planned, model,
   }).map(ref => mediaHealthKey(ref.kind, ref.relativePath)));
   const nodes = [...canvas.nodes];
   for (const source of candidates) {
@@ -43,8 +48,7 @@ export async function localizeTemplateInputs(
         outputAssets[i] = { ...ref, relativePath: templateSource.cachePath };
         continue;
       }
-      const hash = createHash('sha256').update(ref.url).digest('hex');
-      const relativePath = `assets/template-${hash}.${ref.relativePath.split('.').pop()}`;
+      const relativePath = templateImageCachePath(ref);
       const file = await resolveInputAsset(store, project.id, relativePath, access);
       if (!existsSync(file)) {
         const temporary = file + '.' + randomUUID();

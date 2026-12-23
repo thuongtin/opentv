@@ -4,6 +4,13 @@
     "en-US": "Select first-last-frame mode and provide both images for this model.",
     "vi-VN": "Hãy chọn chế độ khung đầu - khung cuối và cung cấp cả hai ảnh cho model này."
   },
+  "videoSubmissionRefused": {
+    "zh-CN": "视频请求已被拒绝，未重新下单。",
+    "en-US": "The video request was rejected. No new order was placed.",
+    "ja-JP": "動画のリクエストが拒否されました。新たな注文は行われていません。",
+    "ko-KR": "동영상 요청이 거부되었습니다. 새 주문은 접수되지 않았습니다.",
+    "vi-VN": "Yêu cầu video bị từ chối. Không đặt đơn mới."
+  },
   "videoDownloadFailed": {
     "zh-CN": "视频已生成但下载失败，可恢复或重试",
     "en-US": "The video was generated, but downloading failed. Recover or retry.",

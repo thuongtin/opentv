@@ -8,12 +8,14 @@ import { listMcpToolCatalog } from '../server/mcp/tools.ts';
 import {
   ALLOWED_SKILL_FILE_EXTENSIONS,
   ALLOWED_SKILL_TEXT_FILENAMES,
+  BUNDLED_ONLY_SKILLS,
   DEFAULT_HOSTED_SKILLS_ORIGIN,
   DEFAULT_HOSTED_SKILLS_PREFIX,
   detectSkillCoverImage,
   isSafeSkillRelativePath,
   isSkillRasterImagePath,
   isSkillCatalogTime,
+  isOfficialSkill,
   SKILL_CATALOG_CLOCK_SKEW_MS,
   parseSkillFrontmatter,
   SKILL_CATALOG_NAMESPACE,
@@ -83,6 +85,12 @@ export function computeCatalogVersion(entries: readonly SkillCatalogEntry[]): st
     }
   }
   return hash.digest('hex').slice(0, 16);
+}
+
+export function distributionManifest(manifest: SkillCatalogManifest): SkillCatalogManifest {
+  const skills = manifest.skills.filter(isOfficialSkill);
+  if (!skills.length) throw new Error('No official skills in catalog');
+  return { ...manifest, skills, catalogVersion: computeCatalogVersion(skills) };
 }
 
 export async function collectSkillFiles(skillDir: string): Promise<SkillFileManifestEntry[]> {
@@ -241,16 +249,16 @@ export async function validateRepositorySkillCatalog(
     );
   }
 
-  // Ensure every non-hidden directory in skills/ is registered in catalog.json,
-  // excluding SOP bundles served through a custom static MCP resource loader.
-  const staticOnlySkillDirs = new Set(['opentv-drama-adaptation']);
   const diskDirs = (await readdir(skillsDir, { withFileTypes: true }))
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !staticOnlySkillDirs.has(e.name))
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
     .map((e) => e.name)
     .sort();
   const manifestIds = new Set(manifest.skills.map((s) => s.id));
+  for (const id of BUNDLED_ONLY_SKILLS) {
+    if (manifestIds.has(id)) errors.push('Bundled-only skill cannot appear in the marketplace: ' + id);
+  }
   for (const dirName of diskDirs) {
-    if (!manifestIds.has(dirName)) {
+    if (!manifestIds.has(dirName) && !BUNDLED_ONLY_SKILLS.includes(dirName)) {
       errors.push(`Unregistered skill directory found on disk: skills/${dirName}`);
     }
   }
@@ -342,6 +350,10 @@ async function main(): Promise<void> {
 
   if (command === 'sync') {
     const manifest = await syncSkillCatalog(skillsDir);
+    if (skillsDir === DEFAULT_SKILLS_DIR) {
+      const { syncPluginSkills } = await import('./skill-distribution.ts');
+      await syncPluginSkills();
+    }
     const check = await validateRepositorySkillCatalog(skillsDir);
     if (!check.ok) {
       console.error('Skill catalog validation failed after sync:\n- ' + check.errors.join('\n- '));

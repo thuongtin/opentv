@@ -6,8 +6,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../server/index.ts';
 import { toAssetRef } from '../server/projects/asset-paths.ts';
+import { imageInputKey } from '../shared/rejected-image.ts';
+import { inputImageMessage } from '../shared/content-policy.ts';
 import { CURATED_MODELS } from '../shared/model-presets.ts';
-import { VALID_PNG_BUFFER } from './fixtures/media.ts';
+import { makeValidPng, VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
 
 test('Seedance portrait help stays optional and editing a rejected shot never resubmits it', async t => {
@@ -32,27 +34,31 @@ test('Seedance portrait help stays optional and editing a rejected shot never re
     imageOrigin: { model: 'opendesign:seedream-5.0-pro', mode: 'image-to-image' },
   });
   const model = 'bytedance/seedance-2.5/image-to-video';
-  await studio.store.updateCanvas(project.id, canvas.id, {
+  const initial = await studio.store.updateCanvas(project.id, canvas.id, {
     nodes: [{ id: 'shot', type: 'video', position: { x: 100, y: 50 }, data: {
       label: 'Test shot', nodeType: 'video', mode: 'image-to-video', model, status: 'error',
-      errorMessage: 'InputImageSensitiveContentDetected.PrivacyInformation',
+      errorMessage: 'input_policy',
       inputAssets: [{ ...toAssetRef(asset), role: 'first_frame' }], prompt: 'Walk to the lift',
     } }],
   });
   const { url } = await studio.listen(0, '127.0.0.1');
   const browser = await launchBrowser(t, { executablePath, args: ['--no-sandbox'] });
   try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1440, height: 900 });
     const submissions: string[] = [];
-    await page.setRequestInterception(true);
-    page.on('request', req => {
-      if (req.method() === 'POST' && req.url().includes('/run')) {
-        submissions.push(req.url());
-        void req.abort();
-      } else void req.continue();
-    });
-    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+    async function openShot() {
+      const page = await (await browser.createBrowserContext()).newPage();
+      await page.setViewport({ width: 1440, height: 900 });
+      await page.setRequestInterception(true);
+      page.on('request', req => {
+        if (req.method() === 'POST' && req.url().includes('/run')) {
+          submissions.push(req.url());
+          void req.abort();
+        } else void req.continue();
+      });
+      await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+      return page;
+    }
+    let page = await openShot();
     const edit = '[data-testid="node-edit-rejected-input"]';
     const hint = '[data-testid="dock-portrait-hint"]';
     const popup = '[data-testid="dock-portrait-hint-text"]';
@@ -76,6 +82,26 @@ test('Seedance portrait help stays optional and editing a rejected shot never re
     assert.equal(saved.model, model);
     assert.equal(saved.inputAssets?.[0]?.id, asset.id);
     assert.equal(saved.prompt, 'Walk to the lift');
+    await page.close();
+    const shot = initial.nodes[0]!;
+    shot.data.errorCode = 'input_image_rejected';
+    shot.data.errorMessage = inputImageMessage;
+    shot.data.rejectedImage = { key: imageInputKey(initial, shot) };
+    await studio.store.updateCanvas(project.id, canvas.id, { nodes: [shot] });
+    page = await openShot();
+    await page.locator('[data-id="shot"]').click();
+    await page.waitForSelector('[data-testid="dock-run-btn"]:disabled');
+    await page.waitForSelector('.otv-node-actions button:disabled');
+    assert.ok(await page.$eval('.otv-node-error-summary', span => span.scrollWidth <= span.clientWidth));
+    await page.close();
+    const replacement = await studio.store.saveAssetBuffer(project.id, {
+      filename: 'another.png', kind: 'image', buffer: makeValidPng(42),
+    });
+    shot.data.inputAssets = [{ ...toAssetRef(replacement), role: 'first_frame' }];
+    await studio.store.updateCanvas(project.id, canvas.id, { nodes: [shot] });
+    page = await openShot();
+    await page.locator('[data-id="shot"]').click();
+    await page.waitForSelector('[data-testid="dock-run-btn"]:enabled');
     assert.deepEqual(submissions, []);
   } finally {
     await browser.close();

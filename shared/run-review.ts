@@ -5,7 +5,7 @@ import { compatibleVideoModel } from './media-model.ts';
 import { usesRunway, type UpscaleReview } from './runway.ts';
 import { getAllowedDurations, getAllowedResolutions, isModelAvailable } from './model-capabilities.ts';
 import { findCuratedModel } from './model-presets.ts';
-import { isCompatibleVideoEdit, validateCanvasNodeInputs } from './node-validation.ts';
+import { canvasMediaInputs, getOrderedIncomingEntries, isCompatibleVideoEdit, validateCanvasNodeInputs } from './node-validation.ts';
 import type { CanvasDocument, CanvasNode, ModelDescriptor } from './types.ts';
 
 export interface RunChoice {
@@ -38,17 +38,25 @@ export interface RunConfirmation {
   retries?: Record<string, string>;
 }
 
+export function isCanvasVideoEdit(canvas: CanvasDocument | undefined, node: CanvasNode, model?: ModelDescriptor,
+  planned?: ReadonlySet<string>) {
+  if (model?.compatible?.protocol !== 'openai-videos') return false;
+  const hasVideo = canvasMediaInputs(node, getOrderedIncomingEntries(canvas, node.id), planned).directVideoCount > 0;
+  return isCompatibleVideoEdit(node.data, model, hasVideo);
+}
+
 export function reviewModel(node: CanvasNode, models: readonly ModelDescriptor[]) {
   const id = node.data.model;
   if (node.type === 'video') {
     const video = compatibleVideoModel(models, id, node.data.providerId);
-    if (video?.compatible?.protocol === 'runway-video' || referenceProtocol(video?.compatible?.protocol) || isCompatibleVideoEdit(node.data, video)) return video;
+    if (video?.compatible?.protocol === 'runway-video' || referenceProtocol(video?.compatible?.protocol) ||
+        video?.compatible?.protocol === 'openai-videos') return video;
   }
   if (!id) return;
   const preset = findCuratedModel(id);
   const matches = (m: ModelDescriptor) => m.modality === node.type &&
     (!node.data.providerId || node.data.providerId === m.providerId);
-  return models.find(m => matches(m) && (m.id === id || m.aliases?.includes(id))) ??
+  return models.find(m => matches(m) && m.compatible?.protocol !== 'openai-videos' && (m.id === id || m.aliases?.includes(id))) ??
     (preset && matches(preset) ? preset : undefined);
 }
 
@@ -79,7 +87,8 @@ export function reviewRow(canvas: CanvasDocument, node: CanvasNode, models: read
   }
   // A single account video already has a confirmation for its resolved gateway defaults.
   const singleAccountVideo = targets.size === 1 && model?.providerKind === 'opendesign-account';
-  const choices = node.type === 'video' && !singleAccountVideo ? videoChoices(node.data, model) : [];
+  const choices = node.type === 'video' && !singleAccountVideo && !isCanvasVideoEdit(canvas, node, model, targets)
+    ? videoChoices(node.data, model) : [];
   if (choices.length) {
     const { durationSec, resolution } = node.data;
     const current = [durationSec === undefined ? '' : durationSec + 's', resolution].filter(Boolean).join(' · ');

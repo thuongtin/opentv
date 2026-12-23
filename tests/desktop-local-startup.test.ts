@@ -266,20 +266,48 @@ test('quick account resolution never flashes a read-only message for an implicit
   });
   const page = await browser.newPage();
   await page.setRequestInterception(true);
-  page.on('request', req => new URL(req.url()).origin === url ? req.continue() : req.abort());
-  await page.exposeFunction('releaseProxy', () => gate.resolve());
+  const workspace = Promise.withResolvers<void>();
+  let requested = false;
+  page.on('request', async req => {
+    const { origin, pathname } = new URL(req.url());
+    if (origin !== url) return req.abort();
+    if (pathname.startsWith('/assets/WorkspaceLayout-') && pathname.endsWith('.js')) {
+      requested = true;
+      await workspace.promise;
+    }
+    return req.continue();
+  });
   await page.evaluateOnNewDocument(() => {
-    let released = false;
+    // Keep the 300 ms notice clock independent of lazy chunk loading and the PAC round trip.
+    const schedule = window.setTimeout.bind(window);
+    const cancel = window.clearTimeout.bind(window);
+    const pending = new Map<number, () => void>();
+    let id = 0;
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (ms !== 300 || typeof fn !== 'function') return schedule(fn, ms, ...args);
+      pending.set(--id, () => fn(...args));
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = (handle) => {
+      if (typeof handle !== 'number' || !pending.delete(handle)) cancel(handle);
+    };
+    Reflect.set(window, 'noticeTimers', pending);
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="canvas-draft-checking"]')) document.body.dataset.flashed = 'yes';
-      if (!released && document.querySelector('.otv-workspace[inert]')) {
-        released = true;
-        void Reflect.get(window, 'releaseProxy')();
-      }
     }).observe(document, { childList: true, subtree: true });
   });
-  await page.goto(url + '/?projectId=' + project.id + '&canvasId=' + canvas.id, { waitUntil: 'domcontentloaded' });
+  try {
+    await page.goto(url + '/?projectId=' + project.id + '&canvasId=' + canvas.id, { waitUntil: 'domcontentloaded' });
+    await t.waitFor(() => assert.ok(requested), { timeout: 15_000 });
+    assert.equal(await page.evaluate(() => Reflect.get(window, 'noticeTimers').size), 0);
+  } finally {
+    workspace.resolve();
+  }
+  await page.waitForSelector('.otv-workspace[inert]');
+  await page.waitForFunction(() => Reflect.get(window, 'noticeTimers').size > 0);
+  gate.resolve();
   await page.waitForSelector('.otv-workspace:not([inert]) .react-flow');
+  await page.waitForFunction(() => Reflect.get(window, 'noticeTimers').size === 0);
   assert.equal(await page.evaluate(() => document.body.dataset.flashed), undefined);
 });
 

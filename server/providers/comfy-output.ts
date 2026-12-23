@@ -1,4 +1,65 @@
 import path from 'node:path';
+import { localResponseError } from './local-diagnostics.ts';
+
+export async function readComfyHistoryEntry(response: Response, promptId: string) {
+  if (!response.ok) {
+    await response.body?.cancel();
+    // The polling loop reuses the same credentials for the life of the job.
+    if (response.status === 401 || response.status === 403) {
+      throw localResponseError(response.status, `Local ComfyUI/FreeVideo /history failed (HTTP ${response.status})`);
+    }
+    return null;
+  }
+
+  // fail-open: retry an incomplete history response on the next poll of the same job.
+  const history = (await response.json().catch(() => null)) as Record<string, Record<string, unknown>> | null;
+  const entry = history?.[promptId];
+  if (!entry || typeof entry !== 'object') return null;
+
+  const status = entry.status as { status_str?: string; completed?: boolean; messages?: unknown[] } | undefined;
+  const state = status?.status_str?.toLowerCase();
+  if (state === 'error' || state === 'failed') {
+    throw new Error(`Local generation failed (${promptId}): ${JSON.stringify(status?.messages ?? status)}`);
+  }
+  return { entry, completed: status?.completed === true || state === 'success' };
+}
+
+export interface ComfyHistoryOutputItem {
+  filename: string;
+  subfolder?: string;
+  type?: string;
+  format?: string;
+}
+
+export function extractComfyOutputs(
+  historyEntry: Record<string, unknown>,
+  preferImages = false,
+): ComfyHistoryOutputItem[] {
+  const outputsObj = historyEntry.outputs as Record<string, Record<string, unknown>> | undefined;
+  if (!outputsObj || typeof outputsObj !== 'object') return [];
+
+  const keys = preferImages
+    ? ['images', 'files', 'gifs', 'videos', 'video']
+    : ['videos', 'video', 'gifs', 'files', 'images'];
+
+  const found: ComfyHistoryOutputItem[] = [];
+  const seen = new Set<string>();
+  for (const nodeOut of Object.values(outputsObj)) {
+    if (!nodeOut || typeof nodeOut !== 'object') continue;
+    for (const k of keys) {
+      const list = nodeOut[k];
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item || typeof item.filename !== 'string') continue;
+        const key = `${item.type || 'output'}\0${item.subfolder || ''}\0${item.filename}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        found.push(item);
+      }
+    }
+  }
+  return found;
+}
 
 function inferMimeTypeFromFilename(filename: string): string {
   const ext = path.extname(filename).toLowerCase();

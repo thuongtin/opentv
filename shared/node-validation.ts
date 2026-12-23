@@ -4,14 +4,14 @@ export { upstreamTextParts, connectedImageAssets, referenceRoleConflict } from '
 import { referenceIssue, referenceLinkIssue, referenceProtocol, unsupportedReferenceOptions, validReferenceLinks } from './video-references.ts';
 import referenceLinkCopy from './reference-link-copy.json' with { type: 'json' };
 import videoErrorCopy from './video-error-copy.json' with { type: 'json' };
-import { compatibleVideoModel } from './media-model.ts';
+import { compatibleVideoModel, isCompatibleVideoEdit, missingCompatibleVideo } from './media-model.ts';
 import { explicitFrameIssue, resolveFirstLastFrameEntries } from './video-frames.ts';
 export { explicitFrameIssue, resolveFirstLastFrameEntries } from './video-frames.ts';
 import { BRAND } from './brand.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
 import { editCopy, editFailure } from './compatible-edit.ts';
-import { canonicalizeVideoMode, getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel, modelMatchesMediaMode } from './model-capabilities.ts';
+import { getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel, modelMatchesMediaMode } from './model-capabilities.ts';
 import { isSeedanceModel } from './compatible-provider.ts';
 import { atlasUpscalerForNode, findCuratedModel, resolveModelAlias, validUpscaleSpec } from './model-presets.ts';
 import {
@@ -23,7 +23,7 @@ import { localizeEnglish } from './node-validation-locale.ts';
 import type { AssetRef, AssetRole, CanvasDocument, CanvasNode, CanvasNodeData, ModelDescriptor, NodeType, StoryEntity } from './types.ts';
 
 export {
-  collectCanvasMediaRefs, getOrderedIncomingEntries, isWorkflowSource,
+  collectCanvasMediaRefs, getOrderedIncomingEntries, isWorkflowSource, isCompatibleVideoEdit,
   isLocalRelativeMediaPath, mediaHealthKey,
   type ConsumedMediaRef, type MediaHealthMap, type MediaInputDiagnostic, type MediaInputInvalidReason, type MediaInputKind,
 };
@@ -765,12 +765,9 @@ export function validateResolvedNodeInputs(
       return null;
     }
     case 'video': {
-      const videoMode = input.videoMode ?? normalizeVideoMode(
-        node.data.mode,
-        node.data.model,
-        input.directImageCount > 0,
-      );
       const compatible = compatibleVideoModel(input.models, node.data.model, node.data.providerId);
+      const videoMode = input.videoMode ?? resolveCanvasVideoMode(undefined, node, input.directImageCount > 0,
+        compatible, input.directVideoCount > 0);
       if (videoMode === 'upscale' && compatible?.compatible && !compatible.supportedModes?.includes('upscale')) {
         return makeIssue('video_upscale_unsupported', videoMode);
       }
@@ -940,18 +937,21 @@ export function audioGenerationPrompt(node: CanvasNode, canvas?: CanvasDocument,
   return [node.data.prompt?.trim(), ...upstream].filter(Boolean).join('\n\n');
 }
 
-export function isCompatibleVideoEdit(data: CanvasNodeData, model?: ModelDescriptor) {
-  return canonicalizeVideoMode(data.mode) === 'video-to-video' && model?.compatible?.protocol === 'openai-videos';
-}
-
-export function resolveCanvasVideoMode(canvas: CanvasDocument | undefined, node: CanvasNode, hasImage = false) {
+export function resolveCanvasVideoMode(canvas: CanvasDocument | undefined, node: CanvasNode, hasImage = false,
+  resolved?: ModelDescriptor, hasVideo = false, catalog?: readonly ModelDescriptor[]) {
   const { mode, model, inputAssets } = node.data;
+  const removed = !resolved && catalog && !mode?.trim() && normalizeVideoMode(mode, model) === 'video-to-video' &&
+    missingCompatibleVideo(node.data, catalog);
+  if (removed || (!mode?.trim() && resolved?.compatible?.protocol === 'openai-videos')) {
+    if (isCompatibleVideoEdit(node.data, resolved, hasVideo)) return 'video-to-video';
+    return hasImage || getOrderedIncomingEntries(canvas, node.id).some(({ edge }) => isFramePort(edge.targetHandle))
+      ? 'image-to-video' : 'text-to-video';
+  }
   const seedance = isSeedanceModel(model ?? '');
   const expectsFrame = !hasImage && !parseExplicitVideoMode(mode) && (
     (seedance && inputAssets?.some(asset => asset.kind === 'image')) ||
     getOrderedIncomingEntries(canvas, node.id).some(({ source, edge }) =>
-      isFramePort(edge.targetHandle) || (seedance && getNodeOutputPorts(source.type).some(port => port.channel === 'image')))
-  );
+      isFramePort(edge.targetHandle) || (seedance && getNodeOutputPorts(source.type).some(port => port.channel === 'image'))));
   return normalizeVideoMode(mode, model, hasImage || expectsFrame);
 }
 
@@ -1002,6 +1002,7 @@ export function collectConsumedNodeMediaRefs(
     plannedUpstreamNodeIds?: ReadonlySet<string>;
     entities?: readonly StoryEntity[];
     editImagesOnly?: boolean;
+    catalog?: readonly ModelDescriptor[];
     model?: ModelDescriptor;
   } = {},
 ): ConsumedMediaRef[] {
@@ -1168,22 +1169,16 @@ export function collectConsumedNodeMediaRefs(
 
   if (effectiveNode.type === 'video') {
     const { firstFrame, lastFrame } = resolveFirstLastFrameEntries(imageEntries);
-    const videoMode = resolveCanvasVideoMode(canvas, effectiveNode, imageEntries.length > 0);
+    const videoMode = resolveCanvasVideoMode(canvas, effectiveNode, imageEntries.length > 0, options.model, videoEntries.length > 0, options.catalog);
     if (videoMode === 'text-to-video') return [];
     if (videoMode === 'reference-to-video') {
       for (const ref of videoEntries) if (!ref.planned) push('video', ref.key, ref.label, ref.sourceProjectId);
       for (const ref of audioEntries) if (!ref.planned) push('audio', ref.key, ref.label, ref.sourceProjectId);
     }
-    const usesVideoInput =
-      videoMode === 'lipsync' ||
-      videoMode === 'upscale' ||
-      videoMode === 'video-extend' ||
-      videoMode === 'video-to-video';
-    if (usesVideoInput) {
-      const firstVideo = videoEntries[0];
-      if (firstVideo && !firstVideo.planned) {
-        push('video', firstVideo.key, firstVideo.label, firstVideo.sourceProjectId);
-      }
+    const firstVideo = videoEntries[0];
+    if (firstVideo && !firstVideo.planned && (videoMode === 'lipsync' || videoMode === 'upscale' ||
+        videoMode === 'video-extend' || videoMode === 'video-to-video')) {
+      push('video', firstVideo.key, firstVideo.label, firstVideo.sourceProjectId);
     }
     if (videoMode === 'lipsync') {
       const firstAudio = audioEntries[0];
@@ -1201,7 +1196,7 @@ export function collectConsumedNodeMediaRefs(
     if (videoMode === 'first-last-frame' && lastFrame && !lastFrame.planned) {
       push('image', lastFrame.key, lastFrame.label, lastFrame.sourceProjectId);
     }
-    if (videoMode !== 'first-last-frame' && !isCompatibleVideoEdit(effectiveNode.data, options.model)) {
+    if (videoMode !== 'first-last-frame' && !isCompatibleVideoEdit(effectiveNode.data, options.model, videoEntries.length > 0)) {
       for (const img of consistencyImageEntries) push('image', img.key, img.label, img.sourceProjectId);
     }
     for (const img of imageEntries) {
@@ -1229,6 +1224,7 @@ interface NodeValidationOptions {
   plannedUpstreamNodeIds?: ReadonlySet<string>;
   entities?: readonly StoryEntity[];
   models?: readonly ModelDescriptor[];
+  completeCatalog?: boolean;
   mediaHealth?: MediaHealthMap;
 }
 
@@ -1244,6 +1240,7 @@ export function validateCanvasNodeMediaHealth(
     plannedUpstreamNodeIds: options.plannedUpstreamNodeIds,
     entities: options.entities,
     model: compatibleVideoModel(options.models, effectiveNode.data.model, effectiveNode.data.providerId),
+    catalog: options.completeCatalog ? options.models : undefined,
   });
   if (consumed.length === 0) return null;
 
@@ -1381,10 +1378,12 @@ export function validateCanvasNodeInputs(
   }
 
   const { firstFrame, lastFrame } = resolveFirstLastFrameEntries(imageEntries);
+  const model = compatibleVideoModel(options.models, effectiveNode.data.model, effectiveNode.data.providerId);
   const videoMode = effectiveNode.type === 'video'
-    ? resolveCanvasVideoMode(canvas, effectiveNode, imageEntries.length > 0) : undefined;
+    ? resolveCanvasVideoMode(canvas, effectiveNode, imageEntries.length > 0, model, directVideoCount > 0,
+      options.completeCatalog ? options.models : undefined) : undefined;
 
-  const protocol = videoMode && compatibleVideoModel(options.models, effectiveNode.data.model, effectiveNode.data.providerId)?.compatible?.protocol;
+  const protocol = videoMode && model?.compatible?.protocol;
   if (videoMode && ((referenceProtocol(protocol) && videoMode !== 'reference-to-video') ||
       referenceRoleConflict(canvas, effectiveNode, videoMode, planned))) {
     const code = 'video_ref_role';
@@ -1449,6 +1448,7 @@ export function* workflowInputIssues(
   entities?: readonly StoryEntity[],
   models?: readonly ModelDescriptor[],
   mediaHealth?: MediaHealthMap,
+  recovering?: ReadonlyMap<string, string>,
 ) {
   if (!canvas) return;
   const targetSet = nodeIds && nodeIds.length > 0 ? new Set(nodeIds) : undefined;
@@ -1461,6 +1461,7 @@ export function* workflowInputIssues(
   const completedInEarlierLevels = new Set<string>();
   for (const level of levels) {
     for (const node of level) {
+      if (recovering?.has(node.id)) continue;
       const issue = validateCanvasNodeInputs(canvas, node, {
         locale,
         plannedUpstreamNodeIds: completedInEarlierLevels,
@@ -1470,9 +1471,7 @@ export function* workflowInputIssues(
       });
       if (issue) yield { issue, node, totalNodes: nodes.length, locale };
     }
-    for (const node of level) {
-      completedInEarlierLevels.add(node.id);
-    }
+    for (const node of level) completedInEarlierLevels.add(node.id);
   }
 }
 

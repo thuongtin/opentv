@@ -1,11 +1,34 @@
-import { realpathSync } from 'node:fs';
-import { lstat } from 'node:fs/promises';
+import { change, jsonText } from './install-transaction.ts';
+import type { Change } from '../agent-models/engine/transaction.ts';
+import { existsSync, realpathSync } from 'node:fs';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { decode, readBytes } from '../agent-models/engine/io.ts';
+import { decode, hash, readBytes } from '../agent-models/engine/io.ts';
+
+// Markers can travel between Windows and POSIX hosts. Validate before any
+// normalization so traversal and empty components cannot disappear.
+export function markerFileName(name: string, paths = path) {
+  const parts = name.split(/[\\/]/);
+  if (path.win32.isAbsolute(name) || /[:\0]/.test(name) ||
+      parts.some(part => !part || part === '.' || part === '..')) return null;
+  return parts.join(paths.sep);
+}
+
+function markerFiles(files: Record<string, string>) {
+  const safe: Record<string, string> = Object.create(null);
+  for (const [key, digest] of Object.entries(files)) {
+    const relative = markerFileName(key);
+    if (relative) safe[relative] = digest;
+  }
+  return safe;
+}
 
 const skillMarker = z.object({
-  files: z.record(z.string(), z.string()).optional(),
+  skillId: z.string().optional(),
+  catalogVersion: z.string().optional(),
+  version: z.string().optional(),
+  files: z.record(z.string(), z.string()).transform(markerFiles).optional(),
   installHome: z.string().optional(),
   managedBy: z.string().optional(),
   origin: z.string().optional(),
@@ -61,11 +84,103 @@ export async function automaticSkillTarget(
     return 'skip';
   }
   const marker = target === 'conflict' ? null : target;
-  if (marker?.managedBy === owner && marker.installHome === home && marker.origin !== 'hosted') return marker;
+  if (marker?.managedBy === owner && marker.installHome === home && marker.origin !== 'hosted' && marker.origin !== 'community') return marker;
   const name = path.basename(dir);
   if (!skipped.has(name) && marker?.origin !== 'hosted') {
     console.warn('[opentv-mcp] Skipping unmanaged skill:', name);
   }
   skipped.add(name);
   return 'skip';
+}
+
+async function regularSkillFile(root: string, name: string) {
+  const normalized = markerFileName(name);
+  if (!normalized) return null;
+  const parts = normalized.split(path.sep);
+  let file = root;
+  try {
+    if (!(await lstat(root)).isDirectory()) return null;
+    for (const [index, part] of parts.entries()) {
+      file = path.join(file, part);
+      const info = await lstat(file);
+      if (index === parts.length - 1 ? !info.isFile() : !info.isDirectory()) return null;
+    }
+    const relative = path.relative(await realpath(root), await realpath(file));
+    return relative === normalized ? file : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export async function skillFiles(root: string): Promise<string[]> {
+  const info = await lstat(root).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!info) return [];
+  if (!info.isDirectory()) throw new Error('Expected a skill directory');
+  const files: string[] = [];
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    const file = path.join(root, entry.name);
+    if (entry.isDirectory()) files.push(...await skillFiles(file));
+    else if (entry.isFile()) files.push(file);
+    else throw new Error('Unsupported skill file');
+  }
+  return files;
+}
+
+// Compare with the previous installation, since a release may rename or remove files.
+export async function hasLocalChanges(dir: string, marker: ManagedSkillMarker, source?: string) {
+  try {
+    const expected = new Map(Object.entries(marker.files ?? {}));
+    if (!marker.files && source) {
+      for (const file of await skillFiles(source)) {
+        const bytes = await readBytes(file);
+        if (!bytes) return true;
+        expected.set(path.relative(source, file), hash(bytes));
+      }
+    }
+    if (!expected.has('SKILL.md')) return true;
+    for (const file of await skillFiles(dir)) {
+      const relative = path.relative(dir, file);
+      if (relative === 'opentv-install.json') continue;
+      const bytes = await readBytes(file);
+      if (!bytes || expected.get(relative) !== hash(bytes)) return true;
+      expected.delete(relative);
+    }
+    expected.delete('SKILL.md');
+    return expected.size > 0;
+  } catch {
+    console.warn('[opentv-mcp] Preserving skill with unreadable or linked files:', path.basename(dir));
+    return true;
+  }
+}
+
+// Stage regular files individually so a late config/state failure can roll
+// back the launcher, skill contents and ownership markers together.
+export async function stageSkill(src: string, target: string, marker: object) {
+  const changes: Change[] = [];
+  const files: Record<string, string> = {};
+  for (const file of await skillFiles(src)) {
+    const relative = path.relative(src, file);
+    const bytes = await readFile(file);
+    files[relative] = hash(bytes);
+    changes.push(await change(path.join(target, relative), bytes));
+  }
+  const previous = await readSkillMarker(target);
+  if (previous?.files) {
+    for (const name of Object.keys(previous.files)) {
+      if (name === 'opentv-install.json' || Object.hasOwn(files, name)) continue;
+      const file = await regularSkillFile(target, name);
+      if (!file) continue;
+      const removal = await change(file, null);
+      if (removal.before && previous.files[name] === hash(removal.before)) changes.push(removal);
+    }
+  }
+  changes.push(await change(path.join(target, 'opentv-install.json'), jsonText({ ...marker, files })));
+  if (!existsSync(target)) {
+    for (const item of changes) item.newParentCount = path.relative(target, item.file).split(path.sep).length;
+  }
+  return changes;
 }

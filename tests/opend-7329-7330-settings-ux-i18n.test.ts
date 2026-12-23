@@ -340,6 +340,72 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
     }
   });
 
+  it('reopens the saved Local H3 endpoint with the matching engine for Test & Connect', async t => {
+    const chrome = resolveChromeBinary();
+    if (!chrome || !existsSync(path.join(WEB_DIST_DIR, 'index.html'))) return t.skip('Requires Chrome and web/dist');
+    const root = await makeTempDir('opentv-h3-reconnect-');
+    const handle = await createServer({
+      projectsDir: path.join(root, 'projects'), configPath: path.join(root, 'config.json'),
+      templatesPath: path.join(root, 'templates.json'), webDistDir: WEB_DIST_DIR,
+      prismCatalog: { env: 'off' }, enableWatcher: false, tracking: { spmA: null },
+    });
+    t.after(() => handle.close());
+    const { url } = await handle.listen(0, '127.0.0.1');
+    const browser = await launchBrowser(t, {
+      executablePath: chrome, headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu'],
+    });
+    const report = makeReport({
+      platform: 'linux', arch: 'x64', gpuVendor: 'unknown', totalRamGb: 16, freeDiskGb: 100, appleSilicon: false,
+    });
+    // A different local video provider must not supply the H3 reconnect target.
+    await handle.providers.upsertProvider({
+      id: 'local-other', kind: 'local-video', enabled: true, baseUrl: 'http://127.0.0.1:8188',
+    });
+    for (const engine of ['comfyui', 'sglang', 'tela', 'freevideo'] as const) {
+      const baseUrl = 'http://127.0.0.1:9012';
+      const provider = await handle.providers.upsertProvider({
+        id: 'local-minimax-h3', kind: 'local-video', enabled: true, baseUrl, notes: 'engine=' + engine,
+      });
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 900 });
+      await page.setRequestInterception(true);
+      page.on('request', req => {
+        const { origin, pathname: route } = new URL(req.url());
+        if (origin !== url) return void req.abort();
+        if (route === '/api/local-h3/status' || route === '/api/local-h3/connect') {
+          const result = route.endsWith('/status') ? report : { provider, report };
+          return void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
+        }
+        void req.continue();
+      });
+      await page.goto(url + '/settings/local-h3?lang=en-US', { waitUntil: 'networkidle2' });
+      const toggle = '[data-testid="local-h3-external-toggle"]';
+      await page.waitForSelector(toggle);
+      await page.click(toggle);
+      const selected = await page.$eval('[data-testid="local-h3-external-server"] [aria-selected="true"]',
+        el => el.getAttribute('data-testid'));
+      const [request] = await Promise.all([
+        page.waitForRequest(req => req.url() === url + '/api/local-h3/connect'),
+        page.click('[data-testid="local-h3-external-connect-btn"]'),
+      ]);
+      assert.deepEqual(JSON.parse(request.postData()!), { baseUrl, engine, verify: true });
+      assert.equal(selected, 'local-h3-external-preset-' + (engine === 'freevideo' ? 'comfyui' : engine));
+      if (engine === 'comfyui') {
+        const key = '[data-testid="local-h3-external-apikey"]';
+        await page.waitForSelector(key + ':enabled');
+        const address = '[data-testid="local-h3-external-url"]';
+        await page.type(key, 'fixture-only');
+        await page.type(address, '/v1');
+        assert.equal(await page.$eval(key, el => (el as HTMLInputElement).value), '');
+        await page.type(key, 'fixture-only');
+        await page.click('[data-testid="local-h3-external-preset-tela"]');
+        assert.equal(await page.$eval(key, el => (el as HTMLInputElement).value), '');
+        assert.equal(await page.$eval(address, el => (el as HTMLInputElement).value), 'http://127.0.0.1:8765');
+      }
+      await page.close();
+    }
+  });
+
   it('verifies Settings search empty state, clear controls, and Local H3 i18n in headless Chrome (light + dark, zh + en)', async (t) => {
     const chrome = resolveChromeBinary();
     if (!chrome || !existsSync(path.join(WEB_DIST_DIR, 'index.html'))) {
@@ -539,14 +605,14 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
         assert.equal(valAfterEmptyClear, '');
 
         // Typing matching query shows filtered items & inline clear button restores full list
-        await page.type(inputSel, 'h3');
-        await page.waitForSelector(clearBtnSel, { timeout: 5_000 });
-        assert.equal(await page.$(emptySel), null);
-        await page.click(clearBtnSel);
-        await page.waitForFunction(
-          () => !document.querySelector('[data-testid="settings-nav-search-clear"]'),
-          { timeout: 5_000 },
-        );
+        for (const query of ['h3', 'Tela', 'tela serve', 'Tela :8765', '8765']) {
+          await page.type(inputSel, query);
+          await page.waitForSelector(clearBtnSel, { timeout: 5_000 });
+          assert.equal(await page.$(emptySel), null, query);
+          assert.ok(await page.$('[data-testid="settings-nav-local-h3"]'), query);
+          await page.click(clearBtnSel);
+          await page.waitForSelector(clearBtnSel, { hidden: true, timeout: 5_000 });
+        }
 
         // Escape clears search without closing settings
         await page.click(inputSel);

@@ -1,3 +1,4 @@
+import { inputImageCode, inputImageMessage } from '../../shared/content-policy.ts';
 import { validationMessage } from '../../shared/node-validation.ts';
 import { mediaLimitMessage } from '../../shared/media-limit.ts';
 import { OpenDesignMediaError } from '../providers/opendesign.ts';
@@ -26,8 +27,13 @@ export function diagnosticMessage(error: unknown, agentTurn: boolean): string {
   return redactSecrets(error instanceof Error ? error.message : String(error));
 }
 
+export function rejectedInputImage(error: unknown) {
+  return error instanceof OpenDesignMediaError && error.code === inputImageCode;
+}
+
 export function mutationMessage(error: unknown, action: McpRetryAction, importing: boolean): string {
   if (action === 'cancelled') return importing ? 'Import stopped. Check project assets before importing again.' : cancelled;
+  if (rejectedInputImage(error)) return inputImageMessage;
   if (action === 'fix_input') return 'Invalid arguments. Check the tool input schema.';
   if (action === 'refresh_canvas') return 'Canvas revision conflict. Refresh the canvas before making changes.';
   if (action === 'retry_later') return 'Project busy. No operation started. Try again later.';
@@ -54,14 +60,23 @@ export function mutationMessage(error: unknown, action: McpRetryAction, importin
 // Job and node reads can repeat a provider failure long after the original
 // request. Project only diagnostic fields, without modifying the stored job.
 export function publicSnapshot(key: string, value: unknown): unknown {
+  if (key === 'rejectedImage') return undefined;
+  if (key === 'errorMessage' && value === inputImageMessage) return value;
   if (key === 'errorMessage' && typeof value === 'string' && value) return failedJob;
   if (!value || typeof value !== 'object' || !('status' in value) || !('kind' in value) || !('projectId' in value)) return value;
   if (value.status !== 'error' && value.status !== 'cancelled' && value.status !== 'waiting') return value;
+  if (value.status === 'error' && 'error' in value && value.error === inputImageMessage) {
+    return { ...value, message: inputImageMessage, errorCode: inputImageCode, retryable: false };
+  }
   const reason = value.status === 'cancelled' ? cancelled : value.status === 'waiting' ? checkJob : failedJob;
   return { ...value, ...('message' in value ? { message: reason } : {}), ...('error' in value ? { error: reason } : {}) };
 }
 
 export function toolFailure(error: unknown, message: string, retry: Record<string, unknown>): McpToolResultPayload {
+  if (rejectedInputImage(error)) {
+    return { isError: true, content: [{ type: 'text', text: inputImageMessage }],
+      structuredContent: { code: inputImageCode, error: inputImageMessage, retryable: false, retryAction: 'fix_input' } };
+  }
   if (error instanceof NodeValidationError) {
     const payload = {
       ...retry,

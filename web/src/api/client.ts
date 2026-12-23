@@ -88,7 +88,7 @@ export interface AgentTurnInput {
   explicitSettings?: AgentExplicitSettings;
 }
 
-type AgentTurnRequest = AgentTurnInput & { expectedRevision: string; expectedAccountScope?: string };
+type AgentTurnRequest = AgentTurnInput & { locale?: Locale; expectedRevision: string; expectedAccountScope?: string };
 
 export interface AgentModel {
   id: string;
@@ -357,6 +357,7 @@ export const api = {
   },
 
   async createProject(input: {
+    locale?: Locale;
     name: string;
     kind?: ProjectMetadata['kind'];
     aspectRatio?: AspectRatio;
@@ -398,10 +399,10 @@ export const api = {
     await request(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' });
   },
 
-  async linkLocalFolder(rootDir: string, name?: string): Promise<{ project: ProjectMetadata; canvas?: CanvasDocument }> {
+  async linkLocalFolder(rootDir: string, name?: string, locale?: Locale): Promise<{ project: ProjectMetadata; canvas?: CanvasDocument }> {
     const data = await request<Record<string, unknown>>('/projects/link', {
       method: 'POST',
-      body: JSON.stringify({ rootDir, name }),
+      body: JSON.stringify({ rootDir, name, locale }),
     });
     const project = unwrap<ProjectMetadata>(data, 'project');
     const canvas = 'canvas' in data ? (data.canvas as CanvasDocument) : undefined;
@@ -409,11 +410,11 @@ export const api = {
   },
 
   async importProjectZip(
-    file: File,
+    file: File, locale?: Locale,
   ): Promise<{ project: ProjectMetadata; blockedNodes?: ImportedBlockedNode[]; missingAssets?: MissingArchiveAsset[] }> {
     const form = new FormData();
     form.append('file', file);
-    const data = await requestJob<Record<string, unknown>>('/projects/import', {
+    const data = await requestJob<Record<string, unknown>>(`/projects/import${locale ? '?locale=' + locale : ''}`, {
       method: 'POST',
       body: form,
     });
@@ -448,10 +449,10 @@ export const api = {
     return unwrap<CanvasDocument[]>(data, 'canvases');
   },
 
-  async createCanvas(projectId: string, name?: string): Promise<CanvasDocument> {
+  async createCanvas(projectId: string, name?: string, locale?: Locale): Promise<CanvasDocument> {
     const data = await request<unknown>(`/projects/${encodeURIComponent(projectId)}/canvases`, {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, locale }),
     });
     return unwrap<CanvasDocument>(data, 'canvas');
   },
@@ -581,7 +582,7 @@ export const api = {
   async runNode(
     projectId: string, canvasId: string, nodeId: string, overrides: Record<string, unknown> | undefined,
     expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
-    confirmedVideoOrderId?: string,
+    confirmedVideoOrderId?: string, locale?: Locale,
   ): Promise<{
     job?: WorkflowJob;
     canvas?: CanvasDocument;
@@ -589,12 +590,12 @@ export const api = {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/run`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
-      body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId }),
+      body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, locale }),
     });
   },
 
   async runWorkflow(
-    projectId: string, canvasId: string, scope: WorkflowScope, expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
+    projectId: string, canvasId: string, scope: WorkflowScope, expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation, locale?: Locale,
   ): Promise<{
     job?: WorkflowJob;
     canvas?: CanvasDocument;
@@ -602,7 +603,7 @@ export const api = {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/run`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
-      body: JSON.stringify({ ...scope, expectedRevision, expectedVideoSpecs, confirmation }),
+      body: JSON.stringify({ ...scope, expectedRevision, expectedVideoSpecs, confirmation, locale }),
     });
   },
 
@@ -642,7 +643,7 @@ export const api = {
     return unwrap<WorkflowJob[]>(data, 'jobs');
   },
 
-  async recoverVideoOrder(projectId: string, orderId: string): Promise<{ status: string; waitTimedOut?: boolean | 'needs_reconciliation'; canvas?: CanvasDocument }> {
+  async recoverVideoOrder(projectId: string, orderId: string): Promise<{ status: string; code?: 'input_image_rejected'; waitTimedOut?: boolean | 'needs_reconciliation'; canvas?: CanvasDocument }> {
     return request(`/projects/${encodeURIComponent(projectId)}/video-orders/${encodeURIComponent(orderId)}/recover`, {
       method: 'POST', body: '{}',
     });
@@ -677,7 +678,7 @@ export const api = {
 
   async extractEntities(
     projectId: string,
-    input: { text: string; canvasId?: string; createCharacterNodes?: boolean },
+    input: { text: string; locale?: Locale; canvasId?: string; createCharacterNodes?: boolean },
   ): Promise<{ entities: StoryEntity[]; project?: ProjectMetadata; canvas?: CanvasDocument }> {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/extract-entities`, {
       method: 'POST',
@@ -765,8 +766,7 @@ export const api = {
   },
 
   async createProjectFromTemplate(input: {
-    templateId: string;
-    name?: string;
+    templateId: string; name?: string; locale?: Locale;
   }): Promise<{ project: ProjectMetadata; canvas?: CanvasDocument }> {
     const data = await requestJob<Record<string, unknown>>('/projects/from-template', {
       method: 'POST',
@@ -779,7 +779,7 @@ export const api = {
 
   async createCanvasFromTemplate(
     projectId: string,
-    input: { templateId: string; name?: string },
+    input: { templateId: string; name?: string; locale?: Locale },
   ): Promise<CanvasDocument> {
     const data = await requestJob<unknown>(
       `/projects/${encodeURIComponent(projectId)}/canvases/from-template`,
@@ -1180,9 +1180,9 @@ export const api = {
     );
   },
 
-  async compactAgentSession(projectId: string, sessionId: string): Promise<AgentSession> {
+  async compactAgentSession(projectId: string, sessionId: string, locale?: Locale): Promise<AgentSession> {
     const data = await requestJob<unknown>(
-      `/projects/${encodeURIComponent(projectId)}/agent/sessions/${encodeURIComponent(sessionId)}/compact`,
+      `/projects/${encodeURIComponent(projectId)}/agent/sessions/${encodeURIComponent(sessionId)}/compact${locale ? '?locale=' + encodeURIComponent(locale) : ''}`,
       { method: 'POST' },
     );
     return unwrap<AgentSession>(data, 'session');

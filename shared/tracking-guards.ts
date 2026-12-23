@@ -54,6 +54,8 @@ export function isDevModeTelemetryDisabled(
         })();
   if (effectiveEnv === 'test') return false;
   if (env.OPENTV_DESKTOP_PACKAGED === '0') return true;
+  if (!bundled && (env.OPENTV_API_ENV === 'test' || (!env.OPENTV_API_ENV &&
+      ['test', 'feature-test'].includes(env.OPENTV_AMR_PROFILE?.trim().toLowerCase() ?? '')))) return true;
   if (!bundled && (env.NODE_ENV?.trim().toLowerCase() === 'development' || env.OPENTV_DESKTOP_APP === '1')) {
     return true;
   }

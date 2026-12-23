@@ -1,16 +1,16 @@
+import { unchangedRejectedImage } from '../../../../shared/rejected-image.ts';
+import { inputImageNotice } from '../../i18n/content-policy.ts';
+import type { Locale } from '../../i18n/locale.ts';
 import { videoUpscaleProtocol } from '../../../../shared/video-upscale.ts';
 import { compatibleBlockReason, resolveProviderDisplayName } from '../../i18n/provider-failures.ts';
-import { runwayDuration } from '../../../../shared/media-model.ts';
+import { isCanvasVideoEdit } from '../../../../shared/run-review.ts';
 import {
-  accountModality,
-  accountVideoMode,
-  missingAccountRequirement,
-  requiresSpecializedModel,
+  accountModality, accountVideoMode, missingAccountRequirement, requiresSpecializedModel,
 } from '../../../../shared/account-models.ts';
 import { compatibleCanvasBlock } from './compatibleModelAdvice.ts';
 import type { ModelAlternative } from '../../../../shared/model-alternatives.ts';
 import type { CompatibleFailure } from '../../../../shared/compatible-failure.ts';
-import { compatibleVideoModel } from '../../../../shared/media-model.ts';
+import { compatibleVideoModel, runwayDuration } from '../../../../shared/media-model.ts';
 import {
   compatibleMediaFallback, compatibleVideoResolution,
   isArkMediaModel, isArkProvider, KEY_REQUIRED_PRESETS, requiresCompatibleKey,
@@ -32,17 +32,11 @@ import {
   connectedImageAssets,
   normalizeAudioMode,
   normalizeImageMode,
-  isCompatibleVideoEdit, normalizeVideoMode, resolveCanvasVideoMode,
+  normalizeVideoMode, resolveCanvasVideoMode,
 } from '../../../../shared/node-validation.ts';
 import type {
-  AccountStatus,
-  CanvasDocument,
-  CanvasNode,
-  LocalAgentInfo,
-  ModelCatalogWarning,
-  ModelDescriptor,
-  ModelModality,
-  ProviderConfig, StoryEntity,
+  AccountStatus, CanvasDocument, CanvasNode, LocalAgentInfo, ModelCatalogWarning,
+  ModelDescriptor, ModelModality, ProviderConfig, StoryEntity,
 } from '../../../../shared/types.ts';
 import type { ExpectedVideoSpecs, VideoSpec } from '../../../../shared/workflow-scope.ts';
 
@@ -50,6 +44,7 @@ export type CatalogLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type CatalogAvailabilityState = 'loading' | 'error' | 'ready';
 
 export type NodeModelUnavailableKind =
+  | 'input_image_rejected'
   | 'catalog_pending'
   | 'missing_account_modality'
   | 'missing_account_specialized'
@@ -288,7 +283,7 @@ function isByokProviderConfigured(provider: ProviderConfig | undefined): boolean
 interface ExplicitByokTarget {
   providerId: string;
   provider?: ProviderConfig;
-  kind: 'atlascloud' | 'fal' | 'wavespeed' | 'ark' | 'openai-compatible' | 'unknown';
+  kind: 'atlascloud' | 'fal' | 'wavespeed' | 'imagineart' | 'ark' | 'openai-compatible' | 'unknown';
   strictProvider: boolean;
 }
 
@@ -311,13 +306,16 @@ function resolveExplicitByokTarget(params: {
   if (isLocalCodingAgentModel(effectiveModel, rawProviderId)) return undefined;
   if (rawProviderId === 'opendesign-account') return undefined;
 
-  if (/^fal:/i.test(effectiveModel)) {
-    const provider = providers.find((p) => p.id === 'fal' || p.kind === 'fal');
-    return { providerId: provider?.id ?? 'fal', provider, kind: 'fal', strictProvider: true };
-  }
-  if (/^wavespeed:/i.test(effectiveModel)) {
-    const provider = providers.find((p) => p.id === 'wavespeed' || p.kind === 'wavespeed');
-    return { providerId: provider?.id ?? 'wavespeed', provider, kind: 'wavespeed', strictProvider: true };
+  for (const kind of ['fal', 'wavespeed', 'imagineart'] as const) {
+    if (new RegExp(`^${kind}:`, 'i').test(effectiveModel)) {
+      // Honor the connection the node selected before falling back to the
+      // first provider of this kind, so list order cannot change readiness.
+      const selected = rawProviderId ? providers.find((p) => p.id === rawProviderId) : undefined;
+      const provider = selected?.kind === kind
+        ? selected
+        : providers.find((p) => p.id === kind || p.kind === kind);
+      return { providerId: provider?.id ?? kind, provider, kind, strictProvider: true };
+    }
   }
   // If an unpinned model already resolved to a configured BYOK relay (e.g. OPEND-7178 full relay ID), preserve it.
   if (!rawProviderId && currentModelUsesConfiguredByok) {
@@ -339,11 +337,10 @@ function resolveExplicitByokTarget(params: {
     if (provider?.kind === 'atlascloud' || rawProviderId === 'atlascloud') {
       return { providerId: rawProviderId, provider, kind: 'atlascloud', strictProvider: false };
     }
-    if (provider?.kind === 'fal' || rawProviderId === 'fal') {
-      return { providerId: rawProviderId, provider, kind: 'fal', strictProvider: true };
-    }
-    if (provider?.kind === 'wavespeed' || rawProviderId === 'wavespeed') {
-      return { providerId: rawProviderId, provider, kind: 'wavespeed', strictProvider: true };
+    for (const kind of ['fal', 'wavespeed', 'imagineart'] as const) {
+      if (provider?.kind === kind || rawProviderId === kind) {
+        return { providerId: rawProviderId, provider, kind, strictProvider: true };
+      }
     }
     if (isArkProvider(rawProviderId, provider?.baseUrl ?? '')) {
       return { providerId: rawProviderId, provider, kind: 'ark', strictProvider: true };
@@ -388,11 +385,7 @@ function formatExplicitByokReason(params: {
       : `Provider "${providerName}" specified by this node is not configured. Configure it in Settings or switch to an available model.`;
   }
 
-  const needsKey =
-    target.kind === 'atlascloud' ||
-    target.kind === 'fal' ||
-    target.kind === 'wavespeed' ||
-    target.kind === 'ark' ||
+  const needsKey = ['atlascloud', 'fal', 'wavespeed', 'imagineart', 'ark'].includes(target.kind) ||
     requiresCompatibleKey(target.providerId, provider?.baseUrl ?? '');
   const hasKey = Boolean(provider && (provider.hasApiKey || provider.apiKey?.trim()));
   const isDisabledWithKey = Boolean(provider && !provider.enabled && (!needsKey || hasKey));
@@ -489,7 +482,7 @@ export function resolveMappedOpenDesignModel(params: {
   if (
     isLocalVideoModelId(modelId) ||
     isLocalCodingAgentModel(modelId, node.data.providerId) ||
-    /^(?:fal:|wavespeed:)/i.test(modelId) ||
+    /^(?:fal:|wavespeed:|imagineart:)/i.test(modelId) ||
     (node.data.providerId && !['atlascloud', 'opendesign-account'].includes(node.data.providerId)) ||
     (node.data.providerId === 'atlascloud' &&
       !modelId.startsWith('opendesign:') &&
@@ -818,7 +811,7 @@ export function evaluateNodeModelAvailability(
     currentModel &&
       currentModel.providerKind !== 'opendesign-account' &&
       currentModel.providerKind !== 'local-video' &&
-      (['atlascloud', 'fal', 'wavespeed'].includes(currentModel.providerKind) ||
+      (['atlascloud', 'fal', 'wavespeed', 'imagineart'].includes(currentModel.providerKind) ||
         (currentModel.providerKind === 'openai-compatible' &&
           (!currentModelDisabledReason || /API key/i.test(currentModelDisabledReason)) &&
           (!isByokProviderConfigured(currentModelProvider) ||
@@ -852,7 +845,7 @@ export function evaluateNodeModelAvailability(
       if (fallbackProvider.kind === 'atlascloud') {
         return { providerId: fallbackProvider.id, provider: fallbackProvider, kind: 'atlascloud', strictProvider: false };
       }
-      if (fallbackProvider.kind === 'fal' || fallbackProvider.kind === 'wavespeed') {
+      if (fallbackProvider.kind === 'fal' || fallbackProvider.kind === 'wavespeed' || fallbackProvider.kind === 'imagineart') {
         return { providerId: fallbackProvider.id, provider: fallbackProvider, kind: fallbackProvider.kind, strictProvider: true };
       }
       if (fallbackProvider.kind === 'openai-compatible') {
@@ -985,6 +978,7 @@ export function evaluateCanvasNodeAvailability(params: Omit<EvaluateNodeModelAva
   'nodeModality' | 'modelId' | 'currentModel' | 'mappedOpenDesignModel'> & {
   preferredVideoModelId?: string;
   forExecution?: boolean;
+  locale?: Locale;
 }): NodeModelAvailability {
   const { node, models, textModels, selectedTextModelId, providers, accountStatus } = params;
   const nodeModality = getModalityForNode(node.type);
@@ -1018,8 +1012,12 @@ export function evaluateCanvasNodeAvailability(params: Omit<EvaluateNodeModelAva
     textModels,
     selectedTextModelId,
   });
+  if (params.forExecution && unchangedRejectedImage(params.canvas, node, params.entities, params.plannedNodeIds)) {
+    return { ready: false, catalogState: result.catalogState, kind: 'input_image_rejected',
+      reason: inputImageNotice[params.locale ?? 'en-US'] };
+  }
   if (params.forExecution && result.ready && node.type === 'video' && !videoUpscaleProtocol(node.data.model) &&
-      !isCompatibleVideoEdit(node.data, compatibleVideoModel(models, node.data.model, node.data.providerId))) {
+      !isCanvasVideoEdit(params.canvas, node, compatibleVideoModel(models, node.data.model, node.data.providerId), params.plannedNodeIds)) {
     let model = mappedOpenDesignModel ?? currentModel;
     if (!modelId?.trim() && (nodeUsesOpenDesignAccount(node, accountStatus, providers) ||
         node.data.providerId === 'opendesign-account')) {

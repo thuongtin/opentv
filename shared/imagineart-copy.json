@@ -1,0 +1,16 @@
+{
+  "publicMedia": {
+    "zh-CN": "ImagineArt 只接受公网 HTTPS 媒体链接。请移除本地文件和画布上生成的媒体，或更换渠道。",
+    "en-US": "ImagineArt needs public https:// URLs for input media. Remove local files and media generated on the canvas, or choose another provider.",
+    "ja-JP": "ImagineArt では公開 HTTPS リンクのメディアのみ使用できます。ローカルファイルやキャンバスで生成したメディアを削除するか、別のプロバイダーを選んでください。",
+    "ko-KR": "ImagineArt는 공개 HTTPS 미디어 링크만 지원합니다. 로컬 파일과 캔버스에서 생성한 미디어를 제거하거나 다른 제공업체를 선택하세요.",
+    "vi-VN": "ImagineArt chỉ nhận media đầu vào qua liên kết https:// công khai. Hãy gỡ tệp trên máy và media được tạo trên canvas, hoặc chọn nhà cung cấp khác."
+  },
+  "providerNote": {
+    "zh-CN": "一个密钥即可使用 ImagineArt 图片和视频模型，以及合作方模型（Kling、Seedance、Nano Banana）。",
+    "en-US": "ImagineArt image and video models, plus partner models (Kling, Seedance, Nano Banana) through one key.",
+    "ja-JP": "1 つのキーで ImagineArt の画像・動画モデルとパートナーモデル（Kling、Seedance、Nano Banana）を利用できます。",
+    "ko-KR": "키 하나로 ImagineArt 이미지·동영상 모델과 파트너 모델(Kling, Seedance, Nano Banana)을 사용할 수 있습니다.",
+    "vi-VN": "Model ảnh và video của ImagineArt cùng các model đối tác (Kling, Seedance, Nano Banana), chỉ cần một khóa."
+  }
+}

@@ -284,6 +284,7 @@ Record each sync here so the next one knows where to start
 | 2026-12 | `a39c4275` | after v0.1.4 | initial rebase of muse-pool onto upstream |
 | 2026-12-21 | `d4b860be` | v0.1.7 (+ fixes after it) | 43 commits; conflicts in `store.ts`, `local-video.ts`, `local-video-models.ts` |
 | 2026-12-22 | `03852f2c` | v0.1.9 (+ fixes after it) | 44 commits; real merge commit, 12 conflicts (providers, i18n, error copy) |
+| 2026-12-23 | `35b339842` | after v0.1.12 | 75 commits; 25 conflicts; merged into `main` with a merge commit, not squashed |
 
 ### Lessons learned
 
@@ -309,8 +310,7 @@ Record each sync here so the next one knows where to start
   picked the old merge base `a39c4275` and reported 54 conflicts. Instead run
   `git merge-recursive <last synced upstream head> -- HEAD upstream/main`,
   then write `MERGE_HEAD`/`MERGE_MSG` and commit, so the result is a real
-  two-parent merge. Sync PRs are squash-merged into `main`, so repeat this
-  with the head from the sync log as the base every time.
+  two-parent merge.
 - Upstream v0.1.9 added `beforeDispatch` and `preflightLocalImage` to local
   image jobs too; the muse-pool image branch runs after `beforeDispatch`.
 - `npm run verify` blocks any growth of oversized files such as `store.ts`
@@ -320,6 +320,19 @@ Record each sync here so the next one knows where to start
   `.max(8)` back, `tests/workflow-concurrency.test.ts` fails. Keep the fork's
   side, and check whether upstream added new work that runs on this computer
   and needs `FIXED_WORKFLOW_CONCURRENCY`.
+- 2026-12-23 (v0.1.12): merge sync PRs into `main` with a **merge commit**,
+  never squash. Only then does `main` contain the upstream head, so the next
+  `git merge` picks the right merge base by itself. The v0.1.9 sync was
+  squash-merged, so this one still needed `git merge-recursive 03852f2c`.
+  Before the next sync, check that `git merge-base origin/main upstream/main`
+  prints the head of the last sync log row; if not, use the recipe above.
+- Upstream v0.1.12 records video and image orders before sending them. That
+  applies to account and compatible channels only; muse-pool is a local
+  provider and still calls `beforeDispatch` right before its single request.
+  `tests/muse-pool-workflow.test.ts` checks that a run started while Muse
+  Accounts is closed sends exactly one job.
+- Upstream now ships only `official` skills as bundled. The fork's
+  `cinematic-video-master` entry sets `author.official: true` to stay installed.
 
 ## 7. Build and install the macOS desktop app
 

@@ -10,18 +10,12 @@ import { OpenDesignMediaError } from '../server/providers/opendesign.ts';
 import { createServer } from '../server/index.ts';
 import { resolveMediaBinaries, videoEncoderArgs } from '../server/media/ffmpeg.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
-import { browserTestConfig } from './helpers/browser.ts';
+import { resolveChromeBinary } from './helpers/browser.ts';
 
 const execFileAsync = promisify(execFile);
 const WEB_DIST_DIR = path.resolve(import.meta.dirname, '../web/dist');
 
-const executablePath = [
-  browserTestConfig.executablePath,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].find(file => file && existsSync(file));
+const executablePath = resolveChromeBinary();
 
 async function isolatePricingPage(page: import('puppeteer-core').Page, url: string) {
   await page.setRequestInterception(true);
@@ -319,7 +313,9 @@ test('OPEND-7745: dock renders concurrency-free waivers, discounted exact=false 
     return t.skip('Requires Chrome and npm run build');
   }
 
+  // Resolve the runner's FFmpeg before the fixture replaces PATH and FFMPEG_PATH.
   const { ffmpeg } = await resolveMediaBinaries();
+  assert.ok(ffmpeg, 'ffmpeg binary must be available for video dock estimate test');
   const { fixture, studio, url, estimates, setEstimateHandler, home } = await createPricingEstimateFixture(t);
   const futureExpiry = new Date(Date.now() + 600_000).toISOString();
   setEstimateHandler(() => ({
@@ -333,7 +329,6 @@ test('OPEND-7745: dock renders concurrency-free waivers, discounted exact=false 
   }));
 
   const { project, canvas } = await studio.store.createProject({ name: 'Pricing Align Dock' });
-  assert.ok(ffmpeg, 'ffmpeg binary must be available for video dock estimate test');
   const refMp4Path = path.join(home, 'ref.mp4');
   await execFileAsync(ffmpeg, [
     '-y', '-f', 'lavfi', '-i', 'color=c=#224466:s=64x64:d=4.2:r=10',

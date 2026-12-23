@@ -207,7 +207,8 @@ describe('Muse Pool Property, State-Permutation, and Loopback Security Suite', (
             if (phase === 'after_create_queued' && statusLine.includes('queued')) controller.abort(new Error('abort-after-create-queued'));
           },
         }),
-        /cancelled/i,
+        // An already-aborted signal is rejected with its own reason before any engine runs.
+        phase === 'before_submit' ? /abort-before-submit/ : /cancelled/i,
       );
 
       assert.equal(getEventListeners(controller.signal, 'abort').length, 0);

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { hash } from '../server/agent-models/engine/io.ts';
 import { fingerprint, lookup, parseConfig } from '../server/agent-models/engine/patch.ts';
 import { inspectMcpHostStatuses, setupMcpHost, syncInstalledMcpHosts } from '../server/mcp/hosts.ts';
 import { InstallTransaction } from '../server/mcp/install-transaction.ts';
@@ -83,11 +84,15 @@ test('ambiguous legacy ports and explicit custom endpoints are preserved without
 
 test('one read-only skill leaves other skills and HTTP migration writable and can be retried', async t => {
   const opts = await legacy(t);
-  for (const name of ['blocked', 'writable']) {
+  const skillsToInstall = ['blocked', 'writable'];
+  for (const name of skillsToInstall) {
     const dir = path.join(opts.repoRoot, 'skills', name);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'SKILL.md'), name);
   }
+  await writeFile(path.join(opts.repoRoot, 'skills', 'catalog.json'), JSON.stringify({
+    skills: skillsToInstall.map(id => ({ id, author: { official: true } })),
+  }));
   const state = JSON.parse(await readFile(opts.stateFile, 'utf8'));
   const skills = path.join(opts.root, 'skills');
   state.hosts.codex.skillsDirectory = state.hosts.claude.skillsDirectory = skills;
@@ -105,4 +110,30 @@ test('one read-only skill leaves other skills and HTTP migration writable and ca
   assert.ok(!JSON.stringify(result).includes('private path'));
   mock.mock.restore();
   assert.deepEqual((await syncInstalledMcpHosts(opts)).updatedSkills, ['blocked']);
+});
+
+test('an upgrade refreshes an existing adaptation install without adding unregistered skills', async t => {
+  const opts = await legacy(t);
+  const name = 'opentv-drama-adaptation';
+  const source = path.join(opts.repoRoot, 'skills');
+  for (const id of [name, 'unregistered']) {
+    await mkdir(path.join(source, id), { recursive: true });
+    await writeFile(path.join(source, id, 'SKILL.md'), 'updated guide');
+  }
+  await writeFile(path.join(source, 'catalog.json'), JSON.stringify({ skills: [] }));
+  const state = JSON.parse(await readFile(opts.stateFile, 'utf8'));
+  const skills = path.join(opts.root, '.agents', 'skills');
+  state.hosts.codex.skillsDirectory = skills;
+  await writeFile(opts.stateFile, JSON.stringify(state));
+  const target = path.join(skills, name);
+  await mkdir(target, { recursive: true });
+  await writeFile(path.join(target, 'SKILL.md'), 'old guide');
+  await writeFile(path.join(target, 'opentv-install.json'), JSON.stringify({
+    managedBy: '@opentv/installer', installHome: opts.home, repoRoot: opts.repoRoot, appVersion: '0.1.3',
+    files: { 'SKILL.md': hash('old guide') },
+  }));
+  const result = await syncInstalledMcpHosts({ ...opts, appVersion: '0.1.11' });
+  assert.deepEqual(result.updatedSkills, [name]);
+  assert.equal(await readFile(path.join(target, 'SKILL.md'), 'utf8'), 'updated guide');
+  assert.deepEqual((await syncInstalledMcpHosts({ ...opts, appVersion: '0.1.11' })).updatedSkills, []);
 });

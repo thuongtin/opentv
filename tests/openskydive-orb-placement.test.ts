@@ -152,6 +152,35 @@ describe('OpenSkydive compact orb default placement', () => {
         assert.deepEqual(await overlaps(`canvas+agent ${width}x${height}`), []);
       }
 
+      const dockEvents = await page.evaluate(async () => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'otv-sb-split';
+        const dock = document.createElement('div');
+        dock.className = 'otv-param-dock-wrap';
+        wrapper.append(dock);
+        const events: string[] = [];
+        const { observe, unobserve } = ResizeObserver.prototype;
+        try {
+          ResizeObserver.prototype.observe = function (target, options) {
+            if (target === dock) events.push('observe');
+            observe.call(this, target, options);
+          };
+          ResizeObserver.prototype.unobserve = function (target) {
+            if (target === dock) events.push('unobserve');
+            unobserve.call(this, target);
+          };
+          document.body.append(wrapper);
+          await Promise.resolve();
+          wrapper.remove();
+          await Promise.resolve();
+          return events;
+        } finally {
+          wrapper.remove();
+          Object.assign(ResizeObserver.prototype, { observe, unobserve });
+        }
+      });
+      assert.deepEqual(dockEvents, ['observe', 'unobserve']);
+
       // Live window resizes without a reload.
       for (const [width, height] of [[1920, 1080], [1280, 800], [1440, 920]] as const) {
         await page.setViewport({ width, height });

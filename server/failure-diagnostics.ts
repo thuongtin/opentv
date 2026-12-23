@@ -22,7 +22,42 @@ function failureReason(error: unknown) {
   }
 }
 
-export function scultaFailure(input: GenerationFinished) {
+const taskCodes = new Set([
+  'insufficient_balance', 'insufficient_credits', 'tier_limit_exceeded', 'plan_required', 'forbidden', 'not_entitled',
+  'unauthorized', 'auth_expired', 'invalid_token', 'token_expired', 'rate_limited', 'rate_limit_exceeded',
+  'too_many_requests', 'video_concurrency_limit_exceeded', 'request_state_unknown',
+  'content_policy_violation', 'input_image_rejected', 'inputimagesensitivecontentdetected',
+]);
+
+export function platformTaskCode(value: unknown) {
+  const code = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return taskCodes.has(code) ? code : 'other';
+}
+
+export function generationDiagnostics(input: GenerationFinished) {
+  const requested = input.requestedCount ?? 1;
+  const succeeded = input.succeededCount ?? (input.outcome === 'success' ? requested : 0);
+  const counts = {
+    requested_count: requested,
+    succeeded_count: succeeded,
+    failed_count: requested - succeeded,
+    ...(input.nodeDigest && /^[a-f0-9]{64}$/.test(input.nodeDigest) ? { node_id: input.nodeDigest } : {}),
+  };
+  if (input.nodeType === 'stage3d') return { ...counts, ...scultaFailure(input) };
+  const { videoFrames, failureStage, upstreamErrorCode } = input;
+  const failure = input.outcome === 'failure';
+  return {
+    ...counts,
+    ...(input.nodeType === 'video' && videoFrames && typeof videoFrames.first === 'boolean' && typeof videoFrames.last === 'boolean'
+      ? { has_first_frame: videoFrames.first, has_last_frame: videoFrames.last } : {}),
+    ...(failure && failureStage && (workflowStages.has(failureStage) || ['read', 'upload', 'quote', 'poll', 'download'].includes(failureStage))
+      ? { failure_stage: failureStage } : {}),
+    ...(failure && failureStage === 'poll' && upstreamErrorCode !== undefined
+      ? { upstream_error_code: platformTaskCode(upstreamErrorCode) } : {}),
+  };
+}
+
+function scultaFailure(input: GenerationFinished) {
   const stage = input.scultaStage;
   if (input.outcome !== 'failure' || input.nodeType !== 'stage3d' || input.modelProvider !== 'sculta' ||
     !(stage === 'build' || stage === 'render' || stage === 'save')) return {};

@@ -1,3 +1,5 @@
+import { stageSculta } from './sculta.mjs';
+import { stageSkills } from '../../scripts/skill-distribution.ts';
 import { stageMacLocalizations } from './mac-localizations.mjs';
 import { resourceDeliveryOrigin } from '@powerformer/prism-client/contract';
 import { testEndpointDefine } from '../../shared/test-endpoints.ts';
@@ -8,7 +10,7 @@ import { generateLicenses } from './licenses.mjs';
 import { buildWindowsTools } from './windows-tools.mjs';
 import { signedConfigChannel, updateChannel } from './update-channel.mjs';
 import { findTelemetryDsn, telemetryBuildOptions } from './telemetry-guard.mjs';
-import { createPublicKey } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
 import roots from '../config/runtime-config-roots.json' with { type: 'json' };
 import { build } from 'esbuild';
 import { mainBrand } from './main-brand.mjs';
@@ -185,12 +187,20 @@ function startupFiles(graph, dir, entries) {
   }
   return [...files].map(file => file.slice(dir.length + 1));
 }
+await stageSkills('.stage');
 await writeFile('.stage/startup-files.json', JSON.stringify(startupFiles(metafile, '.stage', ['server/index.mjs'])));
 // The bootstrap dynamically imports main, which loads update tracking on stable builds.
 const mainEntries = Object.entries(mainBuild.metafile.outputs)
   .filter(([, output]) => /^src\/(bootstrap|main|updateTracking)\.ts$/.test(output.entryPoint ?? ''))
   .map(([name]) => name.slice('dist/'.length));
 if (mainEntries.length < 2) throw new Error('Missing main startup modules');
+// Unsigned rebuilds can reuse a version even when the module graph changes.
+const cacheId = createHash('sha256');
+for (const file of [zipEntry, ...Object.keys(mainBuild.metafile.outputs), ...Object.keys(metafile.outputs)].sort()) {
+  if (file.endsWith('.mjs')) cacheId.update(await readFile(file));
+}
+await writeFile('dist/cache-id', cacheId.digest('hex'));
+await copyFile('src/cache-writer.mjs', 'dist/cache-writer.mjs');
 await writeFile('dist/startup-files.json', JSON.stringify(startupFiles(mainBuild.metafile, 'dist', mainEntries)));
 
 // Pi walks up from config.js's import.meta.url to find its version. Follow
@@ -223,7 +233,7 @@ await chmod(target, 0o755);
 
 await stageMacLocalizations();
 if (process.platform === 'win32') buildWindowsTools('.stage');
-await writeFile('.stage/THIRD_PARTY_LICENSES', generateLicenses(process.cwd()));
+await writeFile('.stage/THIRD_PARTY_LICENSES', generateLicenses(process.cwd()) + await stageSculta('.stage'));
 
 const ids = await collectSymbols(['dist', '.stage', '../web/dist'], 'symbols');
 await writeFile('dist/debug-ids.json', JSON.stringify(ids));

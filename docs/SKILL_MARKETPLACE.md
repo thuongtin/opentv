@@ -30,6 +30,16 @@ Files are checked against the selected manifest's SHA-256. The desktop checks it
 
 Each installation uses a single catalog revision for all files. The target's `opentv-install.json` records the origin, repository root, app version and, for catalog skills, the revision and generation time. A hosted installation stays under marketplace control across restarts and app upgrades, including older markers with only `origin: "hosted"`. Use the marketplace to install a new revision. MCP startup continues updating bundled installations. Explicit forced MCP setup can reinstall the bundled copy.
 
+### Community submissions and local changes
+
+A submission with `author.official: false` and a named author appears as `Community · <author>`. Packaged builds keep its manifest and file contents in `community-skills.json` alongside the automatic skills directory. The marketplace combines these local entries with whichever official catalog is available. Hosted responses and cached snapshots cannot supply community content. Users can read the guide and references offline, then select **Install** for a specific skill. Startup, host setup, bulk installation and hosted publication exclude community submissions.
+
+Chat and MCP read the installed community guide, including local edits. The detail page previews the catalog revision. A newer revision requires a separate installation. If a user disables an outdated copy, they must update before enabling the current revision.
+
+The installer records per-file hashes. Automatic updates compare local files with the previous installation before replacing any content. Linked files, edits and unknown files are preserved. A missing managed `SKILL.md` can be repaired when the other files still match. For older markers without file hashes, the installer compares the files with the current catalog or a matching cached revision. The cache retains one prior manifest for this comparison. If verification fails, choose **Overwrite and update** and confirm to replace the active files. The installer first renames the previous directory to a hidden sibling named `.opentv-backup-<id>-<suffix>` and reports the backup path. Choosing **Keep local version** cancels the update.
+
+The marketplace reports `updateState` as `available` or `preserved` when the catalog files differ from the installed revision.
+
 ## 2. Skill Package & Execution Boundary Contract
 
 Every skill in `skills/catalog.json` declares:
@@ -102,5 +112,5 @@ If the final readback fails, the pointer may already have changed. Check the pub
 ## 5. Runtime Integration Points
 
 - **REST API** (mounted under both standalone `/api` and hosted `/api/opentv` prefixes): `GET /skills`, `POST /skills/sync`, `GET /skills/:id`, `GET /skills/:id/files?path=...`, `GET /skills/:id/asset?path=...`, `PATCH /skills/:id`, `POST /skills/:id/install`, `POST /skills/install`, `POST /skills/import`, `DELETE /skills/:id`. Local filesystem mutations (`sync`, `import`, `install`, `patch`, `delete`) require loopback origin/host and are rejected in hosted multi-tenant mode.
-- **Dynamic MCP Resources**: Every enabled official, hosted, or locally imported custom skill is automatically exposed at `opentv://skills/<resourceSlug>` over both Streamable HTTP `/mcp` and Stdio `mcp/index.ts`.
+- **Dynamic MCP Resources**: Every enabled official, hosted, installed community, or locally imported custom skill is automatically exposed at `opentv://skills/<resourceSlug>` over both Streamable HTTP `/mcp` and Stdio `mcp/index.ts`.
 - **Studio Slash Mounting**: Typing `/` in either the Home Composer or Canvas `AgentPanel` filters enabled skills, mounts one or more removable skill chips, and injects their `SKILL.md` playbooks into Native and CLI Agent runs.

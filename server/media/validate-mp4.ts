@@ -31,6 +31,10 @@ export async function validateMp4Buffer(buffer: Buffer, ffmpeg: string, signal: 
   } catch (error) {
     if (!options.selfContained) throw error;
     signal.throwIfAborted();
+    if (source) {
+      if (error instanceof NodeValidationError) throw error;
+      throw new NodeValidationError('Cannot validate the source MP4.');
+    }
     throw new Error('Cannot validate the downloaded MP4.');
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);

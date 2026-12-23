@@ -1,4 +1,3 @@
-import { forkDefaultNames } from '../shared/brand.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -635,7 +634,7 @@ describe('OPEND-7075: Canvas-Scoped Agent Sessions & Isolation', () => {
     {
       // Seed realistic project matching QA scenario
       const { project } = await handle.store.createProject({
-        name: 'QA-41730 · 雨夜追踪',
+        name: 'QA-41730 · 雨夜追踪', locale: 'zh-CN',
         kind: 'short-drama',
         aspectRatio: '9:16',
         initialNodes: [
@@ -992,7 +991,7 @@ describe('OPEND-7075: Canvas-Scoped Agent Sessions & Isolation', () => {
           return rows.length >= 2 && combined.includes(canvas1Name) && combined.includes('画布 2');
         },
         { timeout: 10_000 },
-        forkDefaultNames.canvas(1),
+        '画布 1',
       );
 
       // Check 3-tab geometry at 368px Agent panel (1440px viewport)

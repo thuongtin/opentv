@@ -94,6 +94,44 @@ jobs:
               "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/dispatches" \
               -f ref="$GITHUB_REF_NAME" "$@" --jq .workflow_run_id
           }
+          watch_run() {
+            local run_id=$1 attempt=1 limit=12 raw error status retry
+            local endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$run_id?exclude_pull_requests=true"
+            local network='error connecting|timeout|connection (reset|refused|timed out)|temporary failure|context deadline exceeded|(^|[[:space:]])EOF$'
+            network+='|no such host|server misbehaving'
+            # Dispatch can return an ID before the run is readable. Retry only the GET.
+            until raw=$(timeout 10s gh api "$endpoint" --silent 2>&1); do
+              status=$?
+              retry=true
+              if [[ $status == 124 ]]; then
+                error="lookup timed out after 10s"
+              elif [[ "$raw" =~ HTTP\ ([0-9]{3}) ]]; then
+                error="HTTP ${BASH_REMATCH[1]}"
+                case "${BASH_REMATCH[1]}" in
+                  404|408|429|500|502|503|504) ;;
+                  *) retry=false ;;
+                esac
+              elif [[ "$raw" =~ $network ]]; then
+                error="network error (${BASH_REMATCH[0]#[[:space:]]})"
+              else
+                error="gh api exited $status"
+                retry=false
+              fi
+              if [[ $retry == false ]] || (( attempt >= limit )); then
+                # Prefix every diagnostic line so the runner cannot treat it as a workflow command.
+                if [[ -n "$raw" ]]; then
+                  raw=${raw//$'\r\n'/$'\n'}
+                  raw=${raw//$'\r'/$'\n'}
+                  printf 'gh: %s\n' "${raw//$'\n'/$'\ngh: '}" >&2
+                fi
+                echo "::error::Cannot read run $run_id (attempt $attempt/$limit): $error" >&2
+                return 1
+              fi
+              sleep 5
+              ((attempt += 1))
+            done
+            gh run watch "$run_id" --interval 30 --exit-status || node scripts/release/retry-unacquired.ts "$run_id" "$GITHUB_REPOSITORY"
+          }
           id=$EXISTING_ID
           if [[ -z "$id" ]]; then
             [[ "$DRY_RUN" == false ]] || { echo "::error::Dry run needs candidate_run_id"; exit 1; }
@@ -101,14 +139,14 @@ jobs:
               -f "inputs[update_channel]=$CHANNEL" -f 'inputs[mac_arm64_runner]=macos-15' \
               -f 'inputs[include_mac_x64]=true' -f 'inputs[sign]=true' -f 'inputs[notarize]=true')
             [[ "$id" =~ ^[1-9][0-9]*$ ]]
-            gh run watch "$id" --interval 30 --exit-status
+            watch_run "$id"
           fi
           [[ "$id" =~ ^[1-9][0-9]*$ ]]
           echo "id=$id" >> "$GITHUB_OUTPUT"
           if [[ "$CHANNEL" == stable && "$DRY_RUN" == false ]]; then
             upgrade=$(dispatch desktop-install-check.yml -f "inputs[candidate_run]=$id")
             [[ "$upgrade" =~ ^[1-9][0-9]*$ ]]
-            gh run watch "$upgrade" --interval 30 --exit-status
+            watch_run "$upgrade"
           fi
 
   release:

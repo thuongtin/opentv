@@ -266,6 +266,71 @@ for (const failure of ['disconnect', 'truncated'] as const) {
   });
 }
 
+for (const [engine, generate, status] of [
+  ['comfyui', generateLocalImage, 401],
+  ['freevideo', generateLocalVideo, 403],
+] as const) {
+  it(`stops ${engine} history polling on HTTP ${status} without exposing the response`, async t => {
+    let polls = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      if (url.endsWith('/object_info')) return Response.json({});
+      if (url.endsWith('/prompt')) return Response.json({ prompt_id: 'job' });
+      assert.ok(url.endsWith('/history/job'));
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer synthetic-key');
+      assert.equal(++polls, 1, 'unexpected retry after access was denied');
+      return new Response('private response with synthetic-key', { status });
+    });
+    const request = { notes: 'engine=' + engine, model: 'local-h3', prompt: 'blue', apiKey: 'synthetic-key' };
+    await assert.rejects(generate(request), error => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, new RegExp('/history.*HTTP ' + status));
+      assert.doesNotMatch(error.message, /private response|synthetic-key/);
+      assert.deepEqual(localDiagnostics(engine, error, true), {
+        local_engine: engine, local_failure_source: 'backend_response', http_status: status,
+      });
+      return true;
+    });
+    assert.equal(polls, 1);
+  });
+}
+
+it('keeps polling after a transient history failure without resubmitting the prompt', async t => {
+  let submissions = 0;
+  let polls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/prompt')) {
+      submissions++;
+      return Response.json({ prompt_id: 'job' });
+    }
+    if (url.includes('/view?')) return new Response(png);
+    assert.ok(url.endsWith('/history/job'));
+    polls++;
+    if (polls === 1) return new Response('unavailable', { status: 503 });
+    if (polls === 2) return new Response('{"job":');
+    if (polls === 3) return Response.json({});
+    return Response.json({ job: { outputs: { 2: { images: [{ filename: 'still.png' }] } } } });
+  });
+  const result = await generateLocalImage({ notes: 'engine=comfyui', model: 'local-h3', prompt: 'blue' });
+  assert.deepEqual(result.outputs.map(o => o.buffer), [png]);
+  assert.equal(submissions, 1);
+  assert.equal(polls, 4);
+});
+
+it('reports a failed history entry before downloading any partial outputs', async t => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/prompt')) return Response.json({ prompt_id: 'job' });
+    assert.ok(url.endsWith('/history/job'));
+    return Response.json({ job: {
+      status: { status_str: 'error', messages: ['node failed'] },
+      outputs: { 2: { images: [{ filename: 'partial.png' }] } },
+    } });
+  });
+  await assert.rejects(
+    generateLocalImage({ notes: 'engine=comfyui', model: 'local-h3', prompt: 'blue' }),
+    /Local generation failed .*node failed/,
+  );
+});
+
 it('propagates cancellation even after a usable clip', async t => {
   const controller = new AbortController();
   let downloads = 0;

@@ -1,4 +1,3 @@
-import { forkDefaultNames } from '../shared/brand.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -56,7 +55,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
 
     try {
       const { store, app } = handle;
-      const { project, canvas: c1 } = await store.createProject({ name: 'OPEND-7074 Lock & Dedup' });
+      const { project, canvas: c1 } = await store.createProject({ name: 'OPEND-7074 Lock & Dedup', locale: 'zh-CN' });
 
       // Last remaining canvas returns HTTP 400
       const resLast = await app.request(`/api/projects/${project.id}/canvases/${c1.id}`, {
@@ -71,17 +70,17 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       assert.equal(resMissing.status, 404);
 
       // Delete-then-create unnamed canvas must not collide with existing names
-      const c2 = await store.createCanvas(project.id);
-      const c3 = await store.createCanvas(project.id);
-      assert.equal(c2.name, forkDefaultNames.canvas(2));
-      assert.equal(c3.name, forkDefaultNames.canvas(3));
+      const c2 = await store.createCanvas(project.id, { locale: 'zh-CN' });
+      const c3 = await store.createCanvas(project.id, { locale: 'zh-CN' });
+      assert.equal(c2.name, '画布 2');
+      assert.equal(c3.name, '画布 3');
 
       await store.deleteCanvas(project.id, c1.id);
-      const c4 = await store.createCanvas(project.id);
+      const c4 = await store.createCanvas(project.id, { locale: 'zh-CN' });
       const afterDedup = await store.listCanvases(project.id);
       const names = afterDedup.map((c) => c.name);
       assert.equal(new Set(names).size, names.length, `Expected unique auto names, got: ${names.join(', ')}`);
-      assert.equal(c4.name, forkDefaultNames.canvas(4));
+      assert.equal(c4.name, '画布 4');
 
       // Explicit duplicate names are still supported with distinct IDs
       const dupNamed = await store.createCanvas(project.id, { name: '画布 2' });

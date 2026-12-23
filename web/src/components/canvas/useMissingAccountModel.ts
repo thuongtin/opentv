@@ -23,6 +23,7 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
   const modelWarnings = useAppStore(s => s.modelWarnings);
   const defaultTextModel = useAppStore(s => s.userSettings.defaultModels?.text);
   const modelDefaults = useAppStore(s => s.modelDefaults);
+  const locale = useAppStore(s => s.locale);
   const isZh = useAppStore(s => s.locale === 'zh-CN');
 
   return useMemo(() => {
@@ -36,10 +37,11 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
       undefined,
       { native: true, hostDefaults: standalone ? undefined : modelDefaults },
     );
-    return (node: CanvasNode): NodeModelAvailability =>
+    return (node: CanvasNode, plannedNodeIds?: ReadonlySet<string>): NodeModelAvailability =>
       evaluateCanvasNodeAvailability({
-        forExecution,
+        forExecution, locale,
         canvas,
+        plannedNodeIds,
         projectAspectRatio, entities,
         preferredModelId: node.type === 'image' || node.type === 'audio' || node.type === 'video' ? defaults?.[node.type] : undefined,
         node,
@@ -56,7 +58,7 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
         isZh,
       });
   }, [
-    forExecution,
+    forExecution, locale,
     canvas,
     projectAspectRatio, entities, defaults,
     models,

@@ -146,12 +146,15 @@ export interface SkillCatalogManifest {
   skills: SkillCatalogEntry[];
 }
 
-export type SkillOrigin = 'official' | 'hosted' | 'custom';
+export type SkillOrigin = 'community' | 'official' | 'hosted' | 'custom';
 
 export interface SkillRecord extends SkillCatalogEntry {
   origin: SkillOrigin;
   enabled: boolean;
   installedHosts: string[];
+  updateState?: 'available' | 'preserved';
+  overwriteHosts?: string[];
+  currentInstall?: boolean;
   resourceUri: string;
   coverUrl?: string;
 }
@@ -346,6 +349,29 @@ export function isSkillCatalogTime(value: unknown): value is string {
 
 // A client with a slow clock must still be able to read its own bundle offline.
 export const SKILL_CATALOG_CLOCK_SKEW_MS = 5 * 60_000;
+
+// The first-party adaptation playbook ships with agents and backs a static MCP resource outside the marketplace.
+export const BUNDLED_ONLY_SKILLS: readonly string[] = ['opentv-drama-adaptation'];
+
+export function bundledSkillIds(catalog: SkillCatalogManifest) {
+  const ids = new Set(BUNDLED_ONLY_SKILLS);
+  for (const skill of catalog.skills) {
+    if (isOfficialSkill(skill)) ids.add(skill.id);
+    else ids.delete(skill?.id);
+  }
+  return ids;
+}
+
+export function isOfficialSkill(skill: SkillCatalogEntry): boolean {
+  return skill?.author?.official === true && !BUNDLED_ONLY_SKILLS.includes(skill.id);
+}
+
+export function validateOfficialSkillCatalog(raw: unknown) {
+  if (raw && typeof raw === 'object' && 'skills' in raw && Array.isArray(raw.skills)) {
+    return validateSkillCatalogManifest({ ...raw, skills: raw.skills.filter(isOfficialSkill) });
+  }
+  return validateSkillCatalogManifest(raw);
+}
 
 export function validateSkillCatalogManifest(raw: unknown): {
   ok: true;

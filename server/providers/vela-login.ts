@@ -116,6 +116,7 @@ export class VelaLoginProgress {
 }
 
 export interface PendingLoginState {
+  readonly expiresAt: number;
   id: string;
   cleanup: Promise<void>;
   readonly exited: boolean;
@@ -125,6 +126,11 @@ export interface PendingLoginState {
   authUrl?: string;
   error?: ReturnType<VelaLoginProgress['terminalError']>;
   stop: (reason: LoginError, source?: LoginDiagnostics['auth_stop_source']) => void;
+}
+
+// A suspended machine can advance wall time without firing the Node timer.
+export function expireLogin(login: PendingLoginState | null) {
+  if (login && Date.now() >= login.expiresAt) login.stop('timeout', 'login_deadline');
 }
 
 export function loginFields(login: PendingLoginState) {

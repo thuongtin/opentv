@@ -3,10 +3,10 @@ import { isArkProvider } from '../../shared/compatible-provider.ts';
 import type { MediaRequest } from '../../shared/media-model.ts';
 import { findCuratedModel } from '../../shared/model-presets.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
-import { NodeValidationError } from '../../shared/node-validation.ts';
+import { canvasMediaInputs, getOrderedIncomingEntries, NodeValidationError } from '../../shared/node-validation.ts';
 import { ModelUnavailableError } from './errors.ts';
-import type { ProviderService } from './store.ts';
-import type { CanvasNode, ProviderConfig } from '../../shared/types.ts';
+import type { ProviderService, ResolveModelContext } from './store.ts';
+import type { CanvasDocument, CanvasNode, ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 
 export { matchMedia, type MediaRequest } from '../../shared/media-model.ts';
 
@@ -22,7 +22,7 @@ export function mediaRequest(providers: ProviderConfig[], modality: string, mode
   const prefix = first && compatible(first) ? first : undefined;
   if (!providerId || !compatible(providerId)) {
     if (providerId && providerId !== 'atlascloud' && providerId !== 'opendesign-account' && !prefix) return;
-    if (findCuratedModel(raw)?.modality === modality || /^(local\/|opendesign:|fal:|wavespeed:)/.test(raw)) return;
+    if (findCuratedModel(raw)?.modality === modality || /^(local\/|opendesign:|fal:|wavespeed:|imagineart:)/.test(raw)) return;
   }
   return { model: raw, providerId, prefix };
 }
@@ -31,6 +31,30 @@ export function missingMediaModel(providerId: string | undefined, modality: stri
   const provider = providerId ? `Provider "${providerId}"` : 'The current catalog';
   if (modality === 'audio') return `${provider} has no available TTS model${model ? ` for "${model}"` : ''}. 当前渠道无法合成此配音，请选择支持 TTS 的可用模型。`;
   return `${provider} does not support ${modality} model "${model}". 请在对应渠道中选择可用模型。`;
+}
+
+export async function implicitVideoModel(service: ProviderService, unavailable: (model: ModelDescriptor) => ModelUnavailableError,
+  node: CanvasNode, canvas: CanvasDocument, planned?: ReadonlySet<string>) {
+  const { data } = node;
+  const providers = await service.listProviders();
+  const compatible = providers.filter(p => p.enabled && p.hasApiKey && p.kind === 'openai-compatible');
+  const pinned = compatible.find(p => p.id === data.providerId);
+  if (!compatible.length || (data.providerId && !pinned)) return;
+  const request = mediaRequest(providers, 'video', data.model?.trim() || pinned?.defaultVideoModel, data.providerId);
+  if (!request) return;
+  const select = await service.mediaCatalog([request]);
+  const match = select('video', request);
+  const model = match.entry;
+  if (match.conflict || model?.compatible?.protocol !== 'openai-videos') return;
+  if (model.available === false) {
+    const error = unavailable(model);
+    const hasVideoInput = canvasMediaInputs(node, getOrderedIncomingEntries(canvas, node.id), planned).directVideoCount > 0;
+    if (requestedVideoEdit({ nodeMode: '', hasVideoInput }, model.supportedModes)) {
+      throw new NodeValidationError(error.message);
+    }
+    throw error;
+  }
+  return model;
 }
 
 // Pinned channels need no catalog lookup. An unqualified alias can also belong to AtlasCloud or OpenDesign.
@@ -44,6 +68,11 @@ export async function usesCompatibleVideo(service: ProviderService, { data }: Ca
   if (!request || !compatible.length) return false;
   const select = await service.mediaCatalog([request]);
   return select('video', request).entry?.providerKind === 'openai-compatible';
+}
+
+export function requestedVideoEdit(context?: ResolveModelContext, modes?: readonly string[]) {
+  return context?.videoEditInputs || canonicalizeVideoMode(context?.nodeMode ?? context?.mode) === 'video-to-video' ||
+    (context?.nodeMode === '' && modes?.includes('video-to-video') && (modes.length === 1 || context.hasVideoInput));
 }
 
 export function videoBindingError(error: unknown, data: CanvasNode['data'], compatible: ProviderConfig[]): never {

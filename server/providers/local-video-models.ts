@@ -3,8 +3,9 @@ import { MissingProviderCredentialsError } from './errors.ts';
 import { MUSE_POOL_ASPECT_RATIOS, type MusePoolVideoMode } from './muse-pool.ts';
 import type { MusePoolReconnectOptions } from './muse-pool-reconnect.ts';
 import { unavailableLocalImage } from './local-image.ts';
+import type { LocalVideoEngine } from '../../shared/local-video-engine.ts';
 
-export type LocalVideoEngine = 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn' | 'muse-pool';
+export type { LocalVideoEngine };
 
 export interface LocalMediaOutput {
   buffer: Buffer;

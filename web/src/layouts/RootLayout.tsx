@@ -31,6 +31,7 @@ import { buildWorkspacePath, homeTabToPath, pathToHomeTab } from '../router/path
 import { useDocumentMeta } from '../seo/useDocumentMeta';
 import { BillingNotice } from '../components/common/BillingNotice';
 import { markCanvasPendingTemplateLayout } from '../components/canvas/useTemplateAutoLayout';
+import { LOGIN_CHANGE_KEY } from '../store/login-poll';
 import { ACCOUNT_CHANGE_KEY, confirmCanvasLeave, isCanvasDraftChecking, useAppStore, type HomeTab } from '../store/useAppStore';
 import { useRuntimeConfig } from '../store/useRuntimeConfig';
 import { useI18n } from '../store/useI18n';
@@ -69,11 +70,6 @@ export function RootLayout() {
   const toasts = useAppStore((s) => s.toasts);
   const checkingDraft = useAppStore(s => s.route === 'workspace' && isCanvasDraftChecking(s));
   const [showDraftNotice, setShowDraftNotice] = useState(false);
-  useEffect(() => {
-    if (!checkingDraft) return setShowDraftNotice(false);
-    const timer = window.setTimeout(() => setShowDraftNotice(true), 300);
-    return () => window.clearTimeout(timer);
-  }, [checkingDraft]);
   const draftNotice = checkingDraft && showDraftNotice;
   const canLogin = useAppStore(s => s.canLogin);
   const t = useI18n();
@@ -352,16 +348,33 @@ export function RootLayout() {
       if (document.visibilityState === 'hidden') return;
       scheduled = window.setTimeout(() => void syncAccountOnReturn(), 30);
     };
+    let remoteStart: number | undefined;
+    const reconcile = () => {
+      remoteStart = undefined;
+      void useAppStore.getState().refreshAccount(true, { skipModels: true, fromOtherTab: true });
+    };
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== ACCOUNT_CHANGE_KEY) return;
+      if (event.key !== ACCOUNT_CHANGE_KEY && event.key !== LOGIN_CHANGE_KEY) return;
       window.clearTimeout(scheduled);
-      void syncAccountOnReturn(true);
+      window.clearTimeout(remoteStart);
+      if (event.key === ACCOUNT_CHANGE_KEY) {
+        remoteStart = undefined;
+        void syncAccountOnReturn(true);
+      } else if (event.newValue?.startsWith('starting:')) {
+        if (!useAppStore.getState().beginPeerLogin()) return;
+        // Allow time for account lookup, connector startup and the URL wait if the initiating tab closes.
+        remoteStart = window.setTimeout(reconcile, 30_000);
+      } else {
+        reconcile();
+      }
     };
     window.addEventListener('focus', onFocusOrVisible);
     if (!hosted) window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       window.clearTimeout(scheduled);
+      window.clearTimeout(remoteStart);
+      remoteStart = undefined;
       window.removeEventListener('focus', onFocusOrVisible);
       window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
@@ -518,7 +531,7 @@ export function RootLayout() {
             resetKey={location.pathname}
             onGoHome={() => void navigate('/')}
           >
-            <Outlet />
+            <Outlet context={setShowDraftNotice} />
           </LazyBoundary>
         </BillingProvider>
       </ProjectActionsProvider>
@@ -527,8 +540,8 @@ export function RootLayout() {
       <LazyModalHost />
       {confirmation && (
         <ConfirmDialog
-          open disablePointerDismissal title={t.app.confirm} description={<span className="otv-confirm-message">{confirmation.message}</span>}
-          confirmLabel={t.app.confirm} cancelLabel={t.app.cancel} closeLabel={t.app.close}
+          open disablePointerDismissal title={confirmation.labels?.title ?? t.app.confirm} description={<span className="otv-confirm-message">{confirmation.message}</span>}
+          confirmLabel={confirmation.labels?.confirmLabel ?? t.app.confirm} cancelLabel={confirmation.labels?.cancelLabel ?? t.app.cancel} closeLabel={t.app.close}
           confirmVariant="primary" testId="app-confirmation" finalFocusRef={{ current: confirmation.trigger }}
           onConfirm={() => confirmation.finish(true)} onCancel={() => confirmation.finish(false)}
         />

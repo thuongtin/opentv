@@ -1,3 +1,4 @@
+import { formatProgress } from '@/i18n/job-progress';
 import { ExportJobActions, exportStage } from '../common/ExportJobActions';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { BRAND } from '@shared/brand';
@@ -42,7 +43,7 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { RenameCanvasDialog } from './RenameCanvasDialog';
 import { LazyStyle } from '../common/LazyStyle';
 import canvasSubbarCss from './canvas-subbar.css?inline';
-import { localizeJobMessage } from '../../utils/jobMessage';
+import { displayJobProgress } from '../../utils/jobMessage';
 interface PendingCanvasDelete {
   projectId: string;
   canvasId: string;
@@ -251,10 +252,8 @@ export function CanvasSubBar({ hostChrome = false, inert = false }: { hostChrome
   };
   const formatJobMessage = (j: WorkflowJob): string | undefined => {
     if ((j.kind === 'stitch' || j.kind === 'export') && j.status !== 'error') return;
-    if (j.status === 'queued') return formatQueuedReason(j, isZh);
-    if (j.videoDispatch?.status === 'stopped') {
-      return videoCopy.stoppedDuringSubmit(j.videoDispatch.workspaceId || videoCopy.original);
-    }
+    if (j.status === 'queued') return formatQueuedReason(j, locale);
+    if (j.videoDispatch?.status === 'stopped') return videoCopy.stoppedDuringSubmit(j.videoDispatch.workspaceId || videoCopy.original);
     if (j.videoTask && j.status === 'cancelled') return videoCopy.stopped;
     const raw = j.status === 'error' ? (j.error || j.message) : j.message;
     if (!raw) return undefined;
@@ -264,7 +263,7 @@ export function CanvasSubBar({ hostChrome = false, inert = false }: { hostChrome
       if (friendly) return friendly;
       if (isOpenDesignVideoDownloadError(raw)) return formatUserError(raw, locale);
     }
-    return j.status === 'error' ? raw : localizeJobMessage(raw, locale);
+    return j.status === 'error' ? formatProgress(raw, locale) : displayJobProgress(raw, locale);
   };
   const activeWorkflowJobs = jobs.filter(
     (j) => j.kind === 'workflow' && (j.status === 'running' || j.status === 'queued'),

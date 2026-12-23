@@ -180,6 +180,9 @@ export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: 
 
   const state: {
     videoFault?: string;
+    taskError?: unknown;
+    videoErrorBody?: Record<string, string>;
+    rejectUpload?: boolean;
     chatAttempts: number;
     taskKeys: Set<string>;
     switchAccount: () => Promise<void>;
@@ -374,6 +377,7 @@ export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: 
     }
 
     if (req.method === 'POST' && url === '/api/v1/media/uploads') {
+      if (state.rejectUpload) return json({}, 503);
       return json({ asset_id: 'first-frame', upload_url: apiUrl + '/first-frame' });
     }
     if (req.method === 'PUT' && url === '/first-frame') return json({});
@@ -387,7 +391,7 @@ export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: 
       state.submitStarted = true;
       await state.holdSubmit;
       if (res.destroyed) return;
-      if (state.rejectSubmit) return json({}, 503);
+      if (state.rejectSubmit) return json(state.videoErrorBody ?? {}, 503);
       state.taskKeys.add(String(req.headers['idempotency-key']));
       state.videoSubmissions.push({
         model: String(body.model ?? ''),
@@ -405,7 +409,7 @@ export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: 
     if (req.method === 'GET' && /^\/api\/v1\/media\/videos\/tasks\/[^/]+$/.test(url)) {
       if (state.videoCost !== undefined && wsHeader !== 'ws_plus') return json({}, 403);
       state.videoReads.push(url);
-      if (state.terminalStatus) return json({ status: state.terminalStatus });
+      if (state.terminalStatus) return json({ status: state.terminalStatus, error: state.taskError });
       const status = state.onVideoPoll?.();
       if (status || state.running) return json({ status: status ?? 'running' });
       return json({ status: 'succeeded', actual_cost_usd: state.videoCost === null ? undefined : state.videoCost ?? 0.18 });
@@ -414,7 +418,7 @@ export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: 
     if (req.method === 'GET' && /^\/api\/v1\/media\/videos\/tasks\/[^/]+\/content$/.test(url)) {
       if (state.videoCost !== undefined && wsHeader !== 'ws_plus') return json({}, 403);
       state.videoReads.push(url);
-      if (state.contentStatus) return json({}, state.contentStatus);
+      if (state.contentStatus) return json(state.videoErrorBody ?? {}, state.contentStatus);
       if (state.videoFault === 'download') {
         state.videoFault = undefined;
         return json({}, 503);
