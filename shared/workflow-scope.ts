@@ -16,3 +16,11 @@ export function parseWorkflowScope(raw: { nodeIds?: unknown; all?: unknown }): W
 }
 
 export { MAX_WORKFLOW_CONCURRENCY, WORKFLOW_CONCURRENCY_HINT } from './workflow-concurrency.ts';
+
+export interface NodeFailure {
+  nodeId: string;
+  reason: 'network' | 'policy' | 'balance' | 'input' | 'order' | 'skipped' | 'other';
+  jobId?: string;
+  batchWarning?: number;
+  taskId?: string;
+}

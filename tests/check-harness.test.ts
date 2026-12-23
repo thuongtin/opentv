@@ -10,18 +10,18 @@ const { jobs } = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
 const steps = jobs.core.steps;
 const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, defaultBranch = 'trunk') {
   const cwd = mkdtempSync(join(tmpdir(), 'harness test-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init', '-q');
-  const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-    'commit', '-qm', 'fixture', '--allow-empty', '--no-gpg-sign');
+  const commit = (message = 'fixture') => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    'commit', '-qm', message, '--allow-empty', '--no-gpg-sign');
   writeFileSync(join(cwd, 'oxlint-suppressions.json'), '{}');
   git('add', '.');
   commit();
   const parent = git('rev-parse', 'HEAD');
-  git('update-ref', 'refs/remotes/origin/trunk', parent);
+  git('update-ref', `refs/remotes/origin/${defaultBranch}`, parent);
   commit();
   copyFileSync('.github/scripts/check-harness.sh', join(cwd, 'check-harness.sh'));
   mkdirSync(join(cwd, 'node_modules/.bin'), { recursive: true });
@@ -43,13 +43,22 @@ exit ${code}
     // Git Bash may resolve Windows timeout.exe, and macOS lacks GNU timeout.
     return run(`
       timeout() { shift 3; "$@"; }
-      export DEFAULT_BRANCH=trunk
+      export DEFAULT_BRANCH="$2"
       source ./check-harness.sh "$1"
-    `, base);
+    `, base, defaultBranch);
   }
 
   const read = (file: string) => readFileSync(join(cwd, file), 'utf8').trim();
-  return { git, parent, run, verify, read };
+  function plan(event: string, before = '', branch = defaultBranch) {
+    const scope = jobs.scope.steps.find((s: { id?: string }) => s.id === 'scope');
+    writeFileSync(join(cwd, 'output'), '');
+    const result = run('EVENT_NAME="$1" PUSH_BEFORE_SHA="$2" DEFAULT_BRANCH="$3"\n' + scope.run,
+      event, before, branch);
+    assert.equal(result.status, 0, result.log);
+    const outputs = Object.fromEntries(read('output').split(/\r?\n/).map(line => line.split('=')));
+    return { outputs, log: result.log };
+  }
+  return { git, parent, commit, run, verify, read, plan };
 }
 
 const pass = '{"exitCode":0,"ok":true,"diagnostics":[]}';
@@ -124,14 +133,77 @@ for (const [reason, code, report] of [
 }
 
 test('push scope enables harness and passes the previous tip', t => {
-  const { run, parent, read } = fixture(t);
-  const scope = jobs.scope.steps.find((s: { id?: string }) => s.id === 'scope');
-  const result = run('EVENT_NAME=push PUSH_BEFORE_SHA="$1"\n' + scope.run, parent);
-  assert.equal(result.status, 0, result.log);
-  assert.match(read('output'), /^run_harness=true$/m);
+  const { plan, parent, commit } = fixture(t);
+  commit();
+  const { outputs } = plan('push', parent);
+  assert.equal(outputs.run_harness, 'true');
+  assert.equal(outputs.base_ref, parent);
   const check = steps.find((s: { name?: string }) => s.name === 'Check harness on changed files');
   assert.match(check.env.BASE, /'pull_request' && 'HEAD\^1' \|\| github.event.before/);
   assert.match(check.env.DEFAULT_BRANCH, /github.event.repository.default_branch/);
+});
+
+for (const [event, before] of [['workflow_dispatch', ''], ['push', '0'.repeat(40)]]) {
+  test(`${event} without a previous tip verifies the full parent SHA on main`, t => {
+    const { git, plan, parent, verify, read } = fixture(t, 'main');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const { outputs } = plan(event, before);
+    assert.match(outputs.base_ref, /^[0-9a-f]{40}$/);
+    assert.equal(outputs.base_ref, parent);
+    assert.deepEqual(outputs, plan('push', parent).outputs);
+    const result = verify(0, pass, outputs.base_ref);
+    assert.equal(result.status, 0, result.log);
+    assert.equal(read('invocation'), `verify --base ${parent} --format json`);
+  });
+}
+
+test('dispatch covers every topic commit back to the fork point', t => {
+  const { git, commit, plan, parent } = fixture(t);
+  git('update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+  git('checkout', '-qb', 'topic', parent);
+  git('mv', 'oxlint-suppressions.json', 'package.json');
+  commit();
+  commit();
+  assert.notEqual(git('rev-parse', 'HEAD^1'), parent);
+  const { outputs } = plan('workflow_dispatch');
+  assert.equal(outputs.base_ref, parent);
+  assert.equal(outputs.run_desktop, 'true');
+});
+
+test('an empty default branch name falls back to main', t => {
+  const { git, plan, parent } = fixture(t, 'main');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(plan('workflow_dispatch', '', '').outputs.base_ref, parent);
+});
+
+for (const reason of ['unavailable push tip', 'missing default ref', 'root commit', 'orphan branch']) {
+  test(`${reason} keeps checks scheduled and fails the harness as unverified`, t => {
+    const { git, commit, plan, parent, verify } = fixture(t, 'main');
+    if (reason === 'missing default ref') git('update-ref', '-d', 'refs/remotes/origin/main');
+    if (reason === 'root commit') git('checkout', '-q', '--detach', parent);
+    if (reason === 'orphan branch') {
+      git('checkout', '-q', '--orphan', 'orphan');
+      commit('unrelated root');
+      commit();
+    }
+    const before = reason === 'unavailable push tip' ? '1'.repeat(40) : '';
+    const { outputs, log } = plan(before ? 'push' : 'workflow_dispatch', before);
+    assert.match(log, /No usable diff\. Running all checks\./);
+    for (const gate of ['core', 'browser', 'heavy_3d', 'desktop', 'product', 'ui_lint', 'templates', 'harness']) {
+      assert.equal(outputs[`run_${gate}`], 'true', gate);
+    }
+    assert.equal(outputs.base_ref, before);
+    const result = verify(0, pass, outputs.base_ref);
+    assert.equal(result.status, 2, result.log);
+    assert.match(result.log, /Harness unverified\. No usable comparison base/);
+  });
+}
+
+test('storage uses the planned base and harness rejects the all-zero push tip', () => {
+  const storage = steps.find((s: { id?: string }) => s.id === 'storage');
+  assert.equal(storage.env.BASE_SHA, '${{ needs.scope.outputs.base_ref }}');
+  const check = steps.find((s: { name?: string }) => s.name === 'Check harness on changed files');
+  assert.match(check.env.BASE, /github\.event\.before != '0{40}' && github\.event\.before \|\| needs\.scope\.outputs\.base_ref/);
 });
 
 test('first pushes and dispatches compare with the default branch fork point', t => {

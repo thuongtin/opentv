@@ -202,3 +202,64 @@ test('reference link edits invalidate the completed node and its descendants onl
   store.getState().updateNode(node.id, { referenceLinks: [] });
   assert.deepEqual(stale(), [true, true]);
 });
+
+test('an unresolved compatible edit precedes invalid draft checks in a node run', async t => {
+  const { store } = await loadUi(t);
+  const calls: string[] = [];
+  seed(store, film('removed', { prompt: '', providerId: 'studio', mode: 'image-to-video' }), calls);
+  for (const status of ['pending', 'succeeded'] as const) {
+    const prior = order({ status, waitTimedOut: undefined, compatible: { protocol: 'openai-videos', providerId: 'studio' },
+      take: { ...order().take, mode: 'video-to-video' } });
+    store.setState({ projects: [{ ...store.getState().projects[0], videoOrders: [prior] }],
+      recoverVideoOrder: async (id: string) => { calls.push(id); } });
+    await store.getState().runNode('film');
+    assert.deepEqual(calls.splice(0), [prior.id]);
+  }
+});
+
+test('the replacement warning promises a separate version only for recognizable recoverable receipts', async t => {
+  const { store } = await loadUi(t);
+  const protocols = ['openai-videos', 'ark-video', 'agnes-video', 'sync-lipsync', 'runway-video', 'runway-reference',
+    'openrouter-reference', 'runway-video-upscale', 'openrouter-video-upscale'] as const;
+  const cases = [order(), ...protocols.map(protocol => order({ compatible: { providerId: 'studio', protocol } }))];
+  const invalid = [
+    order({ compatible: { providerId: 'studio', protocol: 'unknown' } as unknown as VideoOrder['compatible'] }),
+    order({ compatible: { providerId: 'studio', protocol: 'openai-videos' }, take: { ...order().take, modelId: undefined } }),
+    order({ compatible: { providerId: '', protocol: 'sync-lipsync' } }),
+  ];
+  for (const original of [...cases, ...invalid]) {
+    seed(store, film('opendesign:magi-2'), []);
+    const [current] = store.getState().projects as ProjectMetadata[];
+    let warning = '';
+    store.setState({
+      locale: 'en-US', projects: [{ ...current, videoOrders: [original] }],
+      requestConfirmation: async (message: string) => { warning = message; return false; },
+    });
+    await store.getState().runNode('film', undefined, original.id);
+    assert.match(warning, /vwt_old/);
+    assert.equal(/version/i.test(warning), cases.includes(original), String(original.compatible?.protocol));
+  }
+});
+
+for (const both of [true, false]) {
+  test('workflow retains ' + (both ? 'two pending edits' : 'a pending edit and a runnable sibling'), async t => {
+    const { store, api } = await loadUi(t);
+    const calls: string[] = [];
+    const draft = film('removed', { prompt: '', providerId: 'studio', mode: 'image-to-video' });
+    seed(store, draft, calls);
+    const canvas = canvasOf(draft);
+    canvas.nodes.push({ ...(both ? draft : film('opendesign:magi-2')), id: 'other' });
+    const videoOrders = (both ? canvas.nodes : [draft]).map((node, i) => order({
+      id: 'order-' + i, nodeId: node.id, status: 'pending', waitTimedOut: undefined,
+      compatible: { protocol: 'openai-videos', providerId: 'studio' }, take: { ...order().take, mode: 'video-to-video' },
+    }));
+    store.setState({ projects: [{ ...store.getState().projects[0], videoOrders }], canvases: { 'p:c': canvas },
+      recoverVideoOrder: async (id: string) => { calls.push(id); } });
+    const submitted: unknown[] = [];
+    api.runWorkflow = async (_p: string, _c: string, scope: unknown) => { submitted.push(scope); return {}; };
+    const scope = both ? { all: true } : { nodeIds: ['film', 'other'] };
+    await store.getState().runWorkflow(scope);
+    assert.deepEqual(submitted, [scope], JSON.stringify({ submitted, calls }));
+    assert.ok(!calls.some(c => c.startsWith('order-')));
+  });
+}

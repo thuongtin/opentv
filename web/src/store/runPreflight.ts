@@ -116,7 +116,7 @@ export async function evaluateNodesForRun(
   return nodes.map((node) => ({
     node,
     availability: evaluateCanvasNodeAvailability({
-      forExecution: true,
+      forExecution: true, locale,
       preferredModelId: node.type === 'image' || node.type === 'audio' || node.type === 'video' ? userSettings.defaultModels?.[node.type] : undefined,
       node,
       canvas,

@@ -24,7 +24,7 @@
 
 <div align="center">
 
-**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [ภาษาไทย](README.th.md) · [Türkçe](README.tr.md)
 
 </div>
 
@@ -311,7 +311,7 @@ Read assets/scripts/, cast distinct character voices, generate panels with gpt-i
 
 </details>
 
-> OpenTV charges zero software subscription fees. Add your own keys under **Settings → Providers** (AtlasCloud, Fal, WaveSpeed, OpenRouter, OpenAI-compatible) or sign in to **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_en)**.
+> OpenTV charges zero software subscription fees. Add your own keys under **Settings → Providers** (AtlasCloud, Fal, WaveSpeed, ImagineArt, OpenRouter, OpenAI-compatible) or sign in to **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_en)**.
 
 For **OpenAI-compatible video**, enter the endpoint’s API base URL (including `/v1` if required) and key, then refresh the model list. Select a model on a video node. The endpoint must declare `type: "video"` or `modality: "video"` in `GET /models`, or you can supply an explicit model override. OpenTV submits `POST /videos`, polls `GET /videos/{id}` and downloads the MP4 from `GET /videos/{id}/content`.
 
@@ -334,7 +334,7 @@ An ID alone can help group a model in the picker. It cannot establish support fo
 
 When a model advertises `capabilities.first_frame` or `capabilities.input_reference`, choose **First Frame** and connect one first frame. OpenTV sends it as `input_reference`. For models declaring `reference_images`, a positive `max_reference_images` or the `reference-to-video` mode, choose **Reference** to guide a clip with ordered images. A general `max_input_images` limit alone does not enable this mode. This mode uses the optional `reference_images` extension. Each local JPEG, PNG or WebP is sent as a separate multipart field.
 
-For **Video Edit**, the gateway must advertise `type: "video-to-video"` or include `"video-to-video"` in a video model’s `supported_modes` (or your manual `supportedModes` override). Select **Video Edit** explicitly on the node and connect one local MP4 up to 256 MiB. A model name alone cannot select the edit route. OpenTV submits `model`, `prompt` and the source file as `video` to `POST /videos/edits`. The source determines the timing and dimensions. Polling and download use the same routes as generation.
+For **Video Edit**, the gateway must advertise `type: "video-to-video"` or include `"video-to-video"` in a video model’s `supported_modes` (or your manual `supportedModes` override). Connect one local MP4 up to 256 MiB. If the node has no mode, OpenTV selects **Video Edit** for an edit-only model or a model that declares editing and has a source video. An explicit mode takes precedence. A model name alone cannot select the edit route. If you replace the clip while an edit is pending, you can check the original order or confirm one new order. Both may incur charges. OpenTV submits `model`, `prompt` and the source file as `video` to `POST /videos/edits`. The source determines the timing and dimensions. Polling and download use the same routes as generation.
 
 Connect style images directly to the edit node. On OpenAI-compatible video edits, consistency locks contribute prompt text only. OpenDesign account and AtlasCloud edits keep their existing character references. Style images require the gateway extension `capabilities.edit_reference_images: true`. OpenTV sends them in order as repeated `reference_images` fields, up to `max_input_images` (one by default). A gateway that accepts images for generation alone cannot receive styles on edits. Native Ark requires a hosted source URL or provider asset ID, so local MP4 editing stays unavailable there.
 

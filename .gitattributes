@@ -20,8 +20,9 @@ examples/**/*.glb filter=lfs diff=lfs merge=lfs -text
 docs/assets/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
 docs/assets/**/*.gif filter=lfs diff=lfs merge=lfs -text
 
-# These existing examples and README previews are ordinary Git blobs.
-# Keep exceptions path-specific so new media still uses the LFS rules above.
+# Keep the existing example and README preview exceptions below.
+# Add a per-file -filter exception only for media under examples/ up to 1 MiB
+# with a documented source and license. Use Git LFS for all other new media.
 docs/assets/readme/showcase/cyber-changan-preview.gif -filter binary
 docs/assets/readme/showcase/neon-rain-preview.gif -filter binary
 examples/comic-drama-cyber-changan/assets/videos/changan-vid-1-1-246b88.mp4 -filter binary
@@ -33,6 +34,7 @@ examples/sets/cyber-street-lamp.glb -filter binary
 examples/sets/hero-prop-pedestal.glb -filter binary
 examples/sets/interior-stage-room.glb -filter binary
 examples/sets/scifi-airlock-door.glb -filter binary
+examples/sets/subway-platform.glb -filter binary
 examples/sets/tang-pavilion-base.glb -filter binary
 examples/short-drama-neon-rain/assets/videos/final-1797276721489.mp4 -filter binary
 examples/short-drama-neon-rain/assets/videos/neon-vid-1-1-f1b770.mp4 -filter binary

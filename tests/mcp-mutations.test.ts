@@ -1,5 +1,7 @@
+import { toAssetRef } from '../server/projects/asset-paths.ts';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { createOpenDesignTaskFailureError } from '../server/providers/opendesign.ts';
 import { ModelUnavailableError } from '../server/providers/store.ts';
 import { NodeValidationError } from '../shared/node-validation.ts';
 import { generateViaH3NcnnCli } from '../server/providers/h3-ncnn.ts';
@@ -75,6 +77,38 @@ async function fixture(t: TestContext, transport: 'stdio' | 'http', image?: Prov
 }
 
 for (const transport of ['http', 'stdio'] as const) {
+  test(transport + ' rejects unchanged image runs and redacts provider diagnostics', async t => {
+    let submissions = 0;
+    const f = await fixture(t, transport, async input => {
+      await input.beforeDispatch?.();
+      submissions++;
+      throw createOpenDesignTaskFailureError('image', 'failed', {
+        code: 'InputImageSensitiveContentDetected.PrivacyInformation', message: 'private-canary.png',
+      });
+    });
+    const frame = await f.deps.projectStore.saveAssetBuffer(f.base.projectId, {
+      kind: 'image', filename: 'reference.png', buffer: VALID_PNG_BUFFER,
+    });
+    await f.deps.projectStore.addNode(f.base.projectId, f.base.canvasId, {
+      id: 'rejected', type: 'image', data: { prompt: 'blue', inputAssets: [toAssetRef(frame)] },
+    });
+    for (const id of [2, 3]) {
+      const result = await f.call(id, 'opentv_run_node', { nodeId: 'rejected', idempotencyKey: 'attempt-' + id });
+      assert.equal(result.structuredContent.code, 'input_image_rejected');
+      assert.equal(result.structuredContent.retryAction, 'fix_input');
+      assert.equal(result.structuredContent.retryable, false);
+    }
+    const jobs = await f.call(4, 'opentv_list_jobs', {});
+    assert.equal(jobs.structuredContent.jobs[0].errorCode, 'input_image_rejected');
+    assert.equal(submissions, 1);
+    assert.equal(f.generation.length, 1);
+    const props = await f.finished;
+    assert.equal(props.mcp_retry_action, 'fix_input');
+    assert.equal(props.error_category, 'content_policy');
+    assert.equal(f.generation[0].error_category, 'content_policy');
+    assert.doesNotMatch(JSON.stringify([f.generation, props, jobs]), /private-canary|SensitiveContentDetected/);
+  });
+
   test(transport + ' safe local failure replies, snapshots and recovery', async t => {
     let ready = false;
     let submissions = 0;

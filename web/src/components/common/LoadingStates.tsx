@@ -10,7 +10,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import type { NodeStatus, NodeType } from '@shared/types';
 import { formatQueuedReason, getQueueCopy } from '@/i18n/video-orders';
 import { useAppStore } from '@/store/useAppStore';
-import { localizeJobMessage } from '@/utils/jobMessage';
+import { displayJobProgress } from '@/utils/jobMessage';
 import '@/styles/loading.css';
 
 export interface OpenTvBrandLoaderProps {
@@ -200,8 +200,8 @@ export const NodeGenerationOverlay: React.FC<NodeGenerationOverlayProps> = ({
 
   const qCopy = getQueueCopy(isZh);
   const stageMessage = isQueued
-    ? formatQueuedReason(job, isZh)
-    : localizeJobMessage(job?.message, locale) || qCopy.generating;
+    ? formatQueuedReason(job, locale)
+    : job?.message ? displayJobProgress(job.message, locale) : qCopy.generating;
 
   const hasDeterminateProgress =
     !isQueued &&

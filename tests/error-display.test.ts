@@ -283,13 +283,12 @@ describe('formatUserError', () => {
 });
 
 describe('OPEND-7565: content moderation rejections show a clear message', () => {
-  const body = JSON.stringify({ error: { code: 'content_policy_violation', message: 'InputImageSensitiveContentDetected.PrivacyInformation' } });
+  const body = JSON.stringify({ error: { code: 'content_policy_violation', message: 'rejected' } });
   const messages = [
     new OpenDesignMediaError('video', 400, body).message,
     new OpenDesignMediaError('video', 403, body).message,
     createOpenDesignTaskFailureError('video', 'failed', { code: 'content_policy_violation', message: 'rejected' }, ' (task_id=vwt_x)').message,
     createOpenDesignTaskFailureError('video', 'failed', { code: 'input_policy', message: 'The input image may contain real person.' }).message,
-    createOpenDesignTaskFailureError('video', 'failed', { code: 'InputImageSensitiveContentDetected.PrivacyInformation' }).message,
   ];
   for (const [index, message] of messages.entries()) {
     it(`maps rejection ${index + 1} to the content safety message`, () => {
@@ -314,7 +313,7 @@ describe('OPEND-7565: one content safety check for canvas, adaptation and server
       const err = new OpenDesignMediaError('video', 403, JSON.stringify({ error: { code } }));
       assert.equal(err.billing, undefined, code);
       assert.equal(err.limitCode, undefined, code);
-      assert.equal(err.message, '内容未通过审核，请调整后再试。', code);
+      assert.equal(err.message, code === 'input_policy' ? '内容未通过审核，请调整后再试。' : 'input_image_rejected: Replace the input image before generating again.', code);
     }
   });
 });
@@ -376,5 +375,22 @@ it('suppresses media amounts in Agent recovery summaries, hover text and tool re
     assert.doesNotMatch(JSON.stringify(formatConsumerAgentError(raw, false)), /395/);
     assert.doesNotMatch(formatUserError(raw, 'zh-CN', { context: 'agent' }), /395/);
     assert.doesNotMatch(formatAgentToolSummary({ tool: 'opentv_run_workflow', summary: raw }, false)!, /395/);
+  }
+});
+
+it('localizes Sculta setup failures without showing internal diagnostics', () => {
+  for (const issue of ['files', 'blocked', 'version', 'runtime', 'storage'] as const) {
+    const messages = new Set<string>();
+    for (const locale of ['zh-CN', 'en-US', 'ja-JP', 'ko-KR'] as const) {
+      const t = getTranslations(locale);
+      const message = scultaOutputError(new Error(`Sculta setup [${issue}]: private detail`), t);
+      assert.equal(message, t.scultaSetup[issue]);
+      const raw = `Sculta setup [${issue}]: private detail`;
+      assert.equal(formatUserError(raw, locale, { context: 'toast' }), message);
+      assert.equal(formatUserError(new Error(raw), locale), message);
+      assert.doesNotMatch(message, /private detail/);
+      messages.add(message);
+    }
+    assert.equal(messages.size, 4);
   }
 });

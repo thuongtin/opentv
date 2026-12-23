@@ -1,4 +1,5 @@
-import { matchOpenDesignModel } from './model-capabilities.ts';
+import { findCuratedModel } from './model-presets.ts';
+import { canonicalizeVideoMode, matchOpenDesignModel } from './model-capabilities.ts';
 import { compatibleVideoProtocol, runwayFrameCapabilities } from './compatible-provider.ts';
 import type { CanvasNode, ModelDescriptor, ProviderConfig } from './types.ts';
 
@@ -33,6 +34,26 @@ export function matchMedia(models: readonly ModelDescriptor[], modality: string,
     }
   }
   return { entry, model: entry?.id ?? model, providerId: entry?.providerId ?? providerId, conflict: false };
+}
+
+export function isCompatibleVideoEdit(data: Pick<CanvasNode['data'], 'mode'>, model?: ModelDescriptor, hasVideo = false) {
+  if (model?.compatible?.protocol !== 'openai-videos' || model.available === false ||
+      !model.supportedModes?.includes('video-to-video') || model.capabilities?.maxInputVideos !== 1) return false;
+  if (data.mode?.trim()) return canonicalizeVideoMode(data.mode) === 'video-to-video';
+  return model.supportedModes.length === 1 || hasVideo;
+}
+
+// Absence is meaningful only for an identified channel in a complete catalog.
+// Bare names, ambiguous matches and native model IDs retain their original input requirements.
+export function missingCompatibleVideo(data: CanvasNode['data'], catalog: readonly ModelDescriptor[]) {
+  const id = data.model?.trim();
+  if (!id || /^(local\/|opendesign:|fal:|wavespeed:)/i.test(id) || findCuratedModel(id)) return false;
+  const channel = data.providerId || (id.includes('/') ? id.split('/')[0] : undefined);
+  if (!channel || !catalog.some(m => m.providerId === channel && m.providerKind === 'openai-compatible' && m.modality === 'video')) return false;
+  const bare = id.startsWith(channel + '/') ? id.slice(channel.length + 1) : id;
+  return !catalog.some(m => m.modality === 'video' && (!data.providerId || m.providerId === channel) &&
+    [m.id, ...m.aliases ?? []].some(name => name.toLowerCase() === id.toLowerCase() ||
+      (m.providerId === channel && name.toLowerCase() === bare.toLowerCase())));
 }
 
 export function compatibleVideoModel(models: readonly ModelDescriptor[] | undefined, raw?: string, providerId?: string) {

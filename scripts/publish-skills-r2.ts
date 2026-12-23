@@ -12,6 +12,7 @@ import {
 } from '../shared/skill-catalog.ts';
 import {
   DEFAULT_SKILLS_DIR,
+  distributionManifest,
   inferSkillFileMediaType,
   sha256Hex,
   validateRepositorySkillCatalog,
@@ -89,6 +90,7 @@ export async function publishSkillCatalogToR2(
     throw new Error(`Refusing to publish invalid skill catalog:\n- ${check.errors.join('\n- ')}`);
   }
 
+  const manifest = distributionManifest(check.manifest);
   const originUrl = new URL(publicOrigin);
   assert(
     originUrl.protocol === 'https:' ||
@@ -117,7 +119,7 @@ export async function publishSkillCatalogToR2(
 
   // Collect deduplicated content-addressed objects keyed by SHA-256.
   const objectMap = new Map<string, { key: string; absPath: string; contentType: string; sha256: string }>();
-  for (const skill of check.manifest.skills) {
+  for (const skill of manifest.skills) {
     for (const file of skill.files) {
       const objectKey = `${prefix}/objects/${file.sha256}`;
       if (!objectMap.has(objectKey)) {
@@ -132,10 +134,10 @@ export async function publishSkillCatalogToR2(
   }
 
   const publishedManifest: SkillCatalogManifest = {
-    ...check.manifest,
+    ...manifest,
     sourceCommit: commit,
     hostedBaseUrl,
-    skills: check.manifest.skills.map((skill) => ({
+    skills: manifest.skills.map((skill) => ({
       ...skill,
       files: skill.files.map((f) => ({
         ...f,

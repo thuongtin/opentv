@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../server/index.ts';
 import {
@@ -32,6 +32,13 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const WEB_DIST_DIR = path.join(REPO_ROOT, 'web', 'dist');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+// The studio also resolves account status outside the tracker using its process environment.
+function isolateAccountHome(t: TestContext, home: string) {
+  const runtime = t.mock.property(process, 'env');
+  runtime.env = { ...runtime.env, HOME: home, USERPROFILE: home, AMR_HOME: path.join(home, '.amr'),
+    LOCALAPPDATA: home, XDG_DATA_HOME: home, OPENTV_VELA_BIN: path.join(home, 'no-vela') };
+}
 
 describe('OS Machine ID Hashing & Automated/Dev Traffic Guards', () => {
   it('derives deterministic one-way RFC-4122 UUIDs from OS machine IDs and rejects placeholders', () => {
@@ -333,6 +340,7 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography
   it('blocks headless UA and local dev ports on prod HTTP routes and isolates deviceId in hosted/public mode', async (t) => {
     const collector = await startMockCollector();
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'opentv-prod-guard-'));
+    isolateAccountHome(t, tmpRoot);
     const rawMachineId = 'PROD-GUARD-MACHINE-UUID-00112233';
     const expectedDeviceId = hashMachineIdToUuid(rawMachineId)!;
 
@@ -490,6 +498,7 @@ HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography
     const collector = await startMockCollector();
     const prodCollector = await startMockCollector();
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'opentv-e2e-mid-'));
+    isolateAccountHome(t, tmpRoot);
     const rawMachineId = 'E2E-PHYSICAL-MACHINE-ID-77665544';
     const expectedDeviceId = hashMachineIdToUuid(rawMachineId)!;
 

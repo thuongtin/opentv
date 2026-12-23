@@ -84,15 +84,15 @@ function observe(page: Page, errors: string[]) {
   page.on('requestfailed', request => record(`${request.failure()?.errorText} ${request.url().split(/[?#]/)[0]}`));
 }
 
-export function resolveChromeBinary(): string | null {
+export function resolveChromeBinary(configuredPath = baseEnv.CHROME_PATH): string | null {
   const platform = process.platform;
   const executableNames = platform === 'win32'
     ? ['chrome.exe']
     : platform === 'darwin'
       ? ['Google Chrome for Testing', 'Google Chrome', 'Chromium']
-      : ['chrome'];
+      : ['chrome', 'google-chrome', 'chromium', 'chromium-browser'];
   const candidates = [
-    baseEnv.CHROME_PATH,
+    configuredPath,
     ...(platform === 'darwin'
       ? [
           '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',

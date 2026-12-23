@@ -53,6 +53,7 @@ export function classifyNodeError(error: unknown): NodeMonetizationErrorCode | u
     }
     if (typeof status === 'number' && status >= 500) return undefined;
     const body = (error as { body?: Record<string, unknown> }).body;
+    if (body?.code === 'input_image_rejected') return body.code;
     if (body?.code === 'link_forbidden') return undefined;
     const billingCode = (body?.billing as { code?: unknown } | undefined)?.code;
     if (billingCode === 'insufficient_balance') return 'insufficient_balance';

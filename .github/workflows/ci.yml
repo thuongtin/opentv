@@ -53,6 +53,7 @@ jobs:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.merge_group.base_sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           ZERO_SHA="0000000000000000000000000000000000000000"
@@ -64,18 +65,24 @@ jobs:
             if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null && git rev-parse --verify --quiet HEAD^2 >/dev/null; then
               BASE_SHA=$(git rev-parse --verify HEAD^1)
             fi
-          elif [[ "$EVENT_NAME" == push || "$EVENT_NAME" == merge_group ]] && [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "$ZERO_SHA" ]; then
+          elif [[ -n "$PUSH_BEFORE_SHA" && "$PUSH_BEFORE_SHA" != "$ZERO_SHA" ]]; then
             BASE_SHA="$PUSH_BEFORE_SHA"
+          else
+            # Keep every commit on a topic branch. On squash-only main, recheck the last merge.
+            BASE_SHA=$(git merge-base HEAD "refs/remotes/origin/${DEFAULT_BRANCH:-main}" 2>/dev/null) || BASE_SHA=""
+            if [[ -n "$BASE_SHA" && "$BASE_SHA" == "$(git rev-parse HEAD)" ]]; then
+              BASE_SHA=$(git rev-parse --verify --quiet HEAD^1) || BASE_SHA=""
+            fi
           fi
 
+          echo "base_ref=$BASE_SHA" >> "$GITHUB_OUTPUT"
           # Only skip work on a successful diff with an explicit false output.
           changed=$(mktemp "$RUNNER_TEMP/opentv-changes.XXXXXXXX")
           if [[ -z "$BASE_SHA" ]] || ! git diff --no-renames --name-only -z "$BASE_SHA" HEAD -- > "$changed"; then
             echo "::warning::No usable diff. Running all checks."
-            printf '%s\n' run_core=true run_readme=false run_guidance=false run_release=false run_supply_chain=false run_browser=true run_heavy_3d=true run_desktop=true run_product=true run_ui_lint=true run_templates=true run_harness=true base_ref=HEAD~1 >> "$GITHUB_OUTPUT"
+            printf '%s\n' run_core=true run_readme=false run_guidance=false run_release=false run_supply_chain=false run_browser=true run_heavy_3d=true run_desktop=true run_product=true run_ui_lint=true run_templates=true run_harness=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "base_ref=$BASE_SHA" >> "$GITHUB_OUTPUT"
 
           run_harness=false
           if [[ "$EVENT_NAME" != "pull_request" || "$PR_BASE_REF" == "main" ]]; then
@@ -105,7 +112,7 @@ jobs:
                   ;;
               esac
               case "$file" in
-                README.md|README.zh-CN.md|README.ja.md|README.ko.md|install.md)
+                README.md|README.zh-CN.md|README.ja.md|README.ko.md|README.id.md|README.th.md|README.tr.md|install.md)
                   run_readme=true
                   ;;
               esac
@@ -172,7 +179,7 @@ jobs:
           }
 
           # Guard README-only PRs with the fast README checks instead of full FFmpeg/Chrome/product builds.
-          for doc in README.md README.zh-CN.md README.ja.md README.ko.md install.md; do
+          for doc in README.md README.zh-CN.md README.ja.md README.ko.md README.id.md README.th.md README.tr.md install.md; do
             detect_scope "$doc"
             echo "$doc alone: run_core=$run_core run_readme=$run_readme"
             [[ "$run_readme" == true ]]
@@ -304,7 +311,7 @@ jobs:
         continue-on-error: true
         if: ${{ !cancelled() }}
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_SHA: ${{ needs.scope.outputs.base_ref }}
         run: npm run storage:check
 
       - id: install
@@ -324,8 +331,7 @@ jobs:
       - name: Check harness on changed files
         if: ${{ !cancelled() && needs.scope.outputs.run_harness == 'true' && steps.install.outcome == 'success' }}
         env:
-          # The scope fallback HEAD~1 can silently omit earlier commits in a push.
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before != '0000000000000000000000000000000000000000' && github.event.before || needs.scope.outputs.base_ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash .github/scripts/check-harness.sh "$BASE"
 

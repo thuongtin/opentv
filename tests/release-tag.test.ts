@@ -117,39 +117,137 @@ esac
   }
 });
 
-test('dispatch follows returned run IDs and only rehearses stable upgrades', () => {
-  const build = candidate.steps.find((s: Step) => s.id === 'build');
-  assert.equal(build.env.CHANNEL, '${{ steps.target.outputs.channel }}');
-  assert.ok(candidate.steps.indexOf(build) > candidate.steps.findIndex((s: Step) => s.id === 'target'));
-  const stub = `gh() {
-    echo "$*" >&2
+const build = candidate.steps.find((s: Step) => s.id === 'build');
+function runBuild(env: NodeJS.ProcessEnv = {}) {
+  const stub = `exec 3>&2
+  retries=0
+  node() { echo "$*" >&3; return 1; }
+  sleep() { retries=$((retries + 1)); }
+  timeout() { shift; "$@"; }
+  gh() {
+    echo "$*" >&3
     case "$*" in
-      api*) [[ "$*" == *"X-GitHub-Api-Version: 2022-11-28 -F return_run_details=true "* ]] || return 0 ;;
+      "api repos/owner/repo/actions/runs/"*)
+        if [[ "$2" == */runs/"$DELAY_ID?"* && "$retries" -lt "$FAILURES" ]]; then
+          echo "$ERROR" >&2
+          return "$LOOKUP_STATUS"
+        fi
+        return 0 ;;
+      api*) [[ "$*" == *"X-GitHub-Api-Version: 2022-11-28 -F return_run_details=true "* ]] || return 1 ;;
+      "run watch "*)
+        if [[ "$3" == "$DELAY_ID" && "$retries" -lt "$FAILURES" ]]; then
+          echo "failed to get run: HTTP 404: Not Found" >&2
+          return 1
+        fi
+        [[ "$3" != "$FAILED_RUN" ]] || return 1
+        return 0 ;;
     esac
     case "$*" in
       *desktop-candidate.yml/dispatches*) echo 123 ;;
       *desktop-install-check.yml/dispatches*) echo 456 ;;
-      "run watch 123 "*) return "$BUILD_RESULT" ;;
-      "run watch 456 "*) return 0 ;;
       *) return 1 ;;
     esac
   }`;
-  const run = (channel: string, result = '0', dry = 'false', existing = '') =>
-    spawnSync('bash', ['-eo', 'pipefail', '-c', stub + '\n' + build.run], {
-      encoding: 'utf8', env: { CHANNEL: channel, BUILD_RESULT: result, GITHUB_OUTPUT: '/dev/null',
-        GITHUB_REF_NAME: channel === 'test' ? 'v0.1.4-test.0' : 'v0.1.4', DRY_RUN: dry, EXISTING_ID: existing },
-    });
-  const stable = run('stable');
+  return spawnSync('bash', ['-eo', 'pipefail', '-c', stub + '\n' + build.run], {
+    encoding: 'utf8', timeout: 5000, env: {
+      GITHUB_REPOSITORY: 'owner/repo', GITHUB_OUTPUT: '/dev/null', CHANNEL: 'stable', DRY_RUN: 'false',
+      GITHUB_REF_NAME: env.CHANNEL === 'test' ? 'v0.1.4-test.0' : 'v0.1.4',
+      ERROR: 'gh: Not Found (HTTP 404)', LOOKUP_STATUS: '1', FAILURES: '1', ...env,
+    },
+  });
+}
+
+test('dispatch follows returned run IDs and only rehearses stable upgrades', () => {
+  assert.equal(build.env.CHANNEL, '${{ steps.target.outputs.channel }}');
+  assert.ok(candidate.steps.indexOf(build) > candidate.steps.findIndex((s: Step) => s.id === 'target'));
+  const stable = runBuild();
   assert.equal(stable.status, 0, stable.stderr);
   assert.match(stable.stderr, /ref=v0.1.4 .*inputs\[update_channel\]=stable.*inputs\[include_mac_x64\]=true/);
   assert.match(stable.stderr, /watch 123 .*--exit-status[\s\S]*inputs\[candidate_run\]=123[\s\S]*watch 456 .*--exit-status/);
-  const preview = run('test');
+  const preview = runBuild({ CHANNEL: 'test' });
   assert.equal(preview.status, 0);
   assert.match(preview.stderr, /ref=v0\.1\.4-test\.0 .*inputs\[update_channel\]=test/);
   assert.doesNotMatch(preview.stderr, /install-check/);
-  assert.notEqual(run('stable', '1').status, 0);
-  assert.equal(run('stable', '0', 'true', '123').stderr, '');
-  assert.notEqual(run('stable', '0', 'true').status, 0);
+  assert.equal(runBuild({ DRY_RUN: 'true', EXISTING_ID: '123' }).stderr, '');
+  assert.notEqual(runBuild({ DRY_RUN: 'true' }).status, 0);
+});
+
+test('a new run can return 404 before it becomes visible without a second dispatch', () => {
+  for (const id of ['123', '456']) {
+    const result = runBuild({ DELAY_ID: id });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr.match(/desktop-candidate.yml\/dispatches/g)?.length, 1);
+    assert.equal(result.stderr.match(/desktop-install-check.yml\/dispatches/g)?.length, 1);
+    assert.equal(result.stderr.match(new RegExp('actions/runs/' + id, 'g'))?.length, 2);
+    assert.equal(result.stderr.match(/run watch/g)?.length, 2);
+  }
+});
+
+test('persistent 404 stops before watch and identifies the run and last lookup error', () => {
+  const result = runBuild({ DELAY_ID: '123', FAILURES: '999' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.match(/\/dispatches/g)?.length, 1);
+  assert.equal(result.stderr.match(/actions\/runs\/123/g)?.length, 12);
+  assert.doesNotMatch(result.stderr, /run watch/);
+  assert.match(result.stderr, /run 123 .*attempt 12\/12.*HTTP 404/);
+  assert.equal(result.stderr.match(/^gh: gh: Not Found \(HTTP 404\)$/gm)?.length, 1);
+});
+
+test('unknown lookup errors preserve diagnostics without executing workflow commands', () => {
+  const error = '::warning::first\r\n::error::second\r::notice::third\n  unexpected response';
+  const result = runBuild({ DELAY_ID: '123', ERROR: error });
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stderr, /\r/);
+  assert.deepEqual(result.stderr.split('\n').filter(line => line.startsWith('gh: ') || line.startsWith('::')), [
+    'gh: ::warning::first', 'gh: ::error::second', 'gh: ::notice::third', 'gh:   unexpected response',
+    '::error::Cannot read run 123 (attempt 1/12): gh api exited 1',
+  ]);
+});
+
+test('HTTP 403 logs the original diagnostic before the controlled annotation', () => {
+  const result = runBuild({ DELAY_ID: '123', ERROR: 'Resource not accessible by integration (HTTP 403)' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^gh: Resource not accessible by integration \(HTTP 403\)\n::error::Cannot read run 123 \(attempt 1\/12\): HTTP 403$/m);
+});
+
+test('temporary DNS errors retry silently up to the lookup limit', () => {
+  for (const reason of ['no such host', 'server misbehaving']) {
+    const error = 'dial tcp: lookup api.github.com: ' + reason;
+    const recovered = runBuild({ DELAY_ID: '456', ERROR: error });
+    assert.equal(recovered.status, 0, recovered.stderr);
+    assert.equal(recovered.stderr.match(/actions\/runs\/456/g)?.length, 2);
+    assert.ok(!recovered.stderr.includes(error));
+    const failed = runBuild({ DELAY_ID: '456', ERROR: error, FAILURES: '999' });
+    assert.equal(failed.status, 1);
+    assert.equal(failed.stderr.match(/actions\/runs\/456/g)?.length, 12);
+    assert.equal(failed.stderr.split('\n').filter(line => line === 'gh: ' + error).length, 1);
+    assert.doesNotMatch(failed.stderr, /run watch 456/);
+  }
+});
+
+test('only transient lookup errors delay watch', () => {
+  for (const error of ['gh: Bad Gateway (HTTP 502)', 'dial tcp: i/o timeout', 'connection reset by peer', 'Get "https://example.test": EOF', '']) {
+    const result = runBuild({ DELAY_ID: '456', ERROR: error, LOOKUP_STATUS: error ? '1' : '124' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr.match(/actions\/runs\/456/g)?.length, 2);
+    assert.equal(result.stderr.match(/desktop-install-check.yml\/dispatches/g)?.length, 1);
+  }
+  for (const error of ['gh: Forbidden (HTTP 403)', 'gh: Bad credentials (HTTP 401)', 'unexpected response']) {
+    const result = runBuild({ DELAY_ID: '123', ERROR: error });
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr.match(/actions\/runs\/123/g)?.length, 1);
+    assert.doesNotMatch(result.stderr, /run watch|install-check/);
+  }
+});
+
+test('a failed watch delegates to the guarded retry helper without redispatching', () => {
+  for (const id of ['123', '456']) {
+    const result = runBuild({ FAILED_RUN: id });
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr.match(/\/dispatches/g)?.length, id === '123' ? 1 : 2);
+    assert.equal(result.stderr.match(new RegExp('run watch ' + id, 'g'))?.length, 1);
+    assert.ok(result.stderr.includes('scripts/release/retry-unacquired.ts ' + id));
+  }
 });
 
 test('each platform injects the tag into eleven manifests before building and retains dependency pins', () => {

@@ -86,9 +86,32 @@ export async function assertEmptyStitches(endpoint: string, workId: string, trac
     assert.equal((await empty.json() as { reason: string }).reason, 'editor_missing_media');
   }
   await tracker.flush();
-  assertExportPairs(events, 1 + invalid.length, workId);
+  assertExportPairs(events, 4 + invalid.length, workId);
   const failures = events.filter(e => e.event === 'export_finished' &&
     e.properties?.export_kind === 'video_stitch' && e.properties.clip_count === 0 &&
     e.properties.error_category === 'validation');
   assert.equal(failures.length, invalid.length);
+}
+
+export async function assertAssetFailures(t: TestContext, store: import('../../server/projects/store.ts').ProjectStore,
+  events: Events, endpoint: string, tracker: OpenTvTracker) {
+  const original = store.resolveAssetAbsolutePath.bind(store);
+  const resolver = t.mock.method(store, 'resolveAssetAbsolutePath', async (id: string, rel: string) => {
+    if (rel.includes('denied')) throw Object.assign(new Error('private-location'), { code: 'EACCES' });
+    return original(id, rel);
+  });
+  for (const clipPaths of [['assets/denied.mp4'], ['assets/first.mp4', 'assets/denied.mp4'], ['assets/videos']]) {
+    const response = await fetch(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clipPaths }),
+    });
+    assert.ok(response.status >= 400);
+  }
+  resolver.mock.restore();
+  await tracker.flush();
+  const ends = events.filter(e => e.event === 'export_finished').map(e => e.properties!);
+  assert.deepEqual(ends.map(p => [p.error_category, p.clip_count]), [
+    ['asset_read', 1], ['asset_read', undefined], ['asset_read', undefined], ['asset_read', 1],
+  ]);
+  assert.ok(ends.every(p => p.outcome === 'failure'));
+  assert.doesNotMatch(JSON.stringify(ends), /private-location|denied|nonexistent-clip/);
 }

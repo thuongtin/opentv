@@ -122,6 +122,7 @@ const reviseShotSchema = z.strictObject({
   note: z.string().trim().max(300).optional(),
 });
 const draftAdaptScriptSchema = z.object({
+  locale: z.string().optional(),
   videoModelMode: z.enum(['auto', 'fixed']).optional(),
   runId,
   videoModel: model,
@@ -195,6 +196,7 @@ const adaptDraftPayloadSchema = z.object({
   })).min(1).max(MAX_EPISODE_SEC),
 }).strict();
 const buildAdaptWorkflowSchema = z.object({
+  locale: z.string().optional(),
   videoModelMode: z.enum(['auto', 'fixed']).optional(),
   runId,
   analysisId: label.min(4),

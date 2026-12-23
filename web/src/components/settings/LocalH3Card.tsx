@@ -506,11 +506,8 @@ export function LocalH3Card() {
       {report && (
         <LocalH3ExternalServerPanel
           copy={externalCopy}
-          initialUrl={
-            localProvider?.baseUrl && /^https?:\/\//i.test(localProvider.baseUrl)
-              ? localProvider.baseUrl
-              : report.services.find((s) => s.engine === 'tela' && s.running)?.endpoint
-          }
+          savedProvider={providers.find(p => p.id === 'local-minimax-h3' && p.kind === 'local-video' && p.enabled)}
+          telaEndpoint={report.services.find(s => s.engine === 'tela' && s.running)?.endpoint}
           connecting={connecting}
           onConnect={handleExternalConnect}
         />

@@ -14,7 +14,7 @@ import RiKanbanView from 'open-design-ui/icons/kanban-view';
 import RiAlertLine from 'open-design-ui/icons/alert-line';
 import RiHome4Line from 'open-design-ui/icons/home-4-line';
 import { Button, buttonClasses, buttonSizes } from 'open-design-ui/button';
-import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { CanvasSubBar } from '../components/chrome/CanvasSubBar';
 import { LazyBoundary, RouteLoadingFallback } from '../components/common/RouteBoundary';
 import { LazyStyle } from '../components/common/LazyStyle';
@@ -82,6 +82,19 @@ function AgentLauncher({ onOpen }: { onOpen: (rect: DOMRect) => void }) {
       )}
     </div>
   );
+}
+
+// Count only the time the user can see a locked workspace, excluding lazy route loading.
+function DraftNoticeTimer() {
+  const setShowDraftNotice = useOutletContext<(show: boolean) => void>();
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowDraftNotice(true), 300);
+    return () => {
+      window.clearTimeout(timer);
+      setShowDraftNotice(false);
+    };
+  }, [setShowDraftNotice]);
+  return null;
 }
 
 export function WorkspaceLayout() {
@@ -506,6 +519,7 @@ export function WorkspaceLayout() {
   return (
     <>
       <LazyStyle id="workspace-panels" css={workspacePanelsCss} />
+      {checkingDraft && <DraftNoticeTimer />}
       {viewMode !== 'interactive' && <CanvasSubBar hostChrome={hostChrome} inert={checkingDraft} />}
       <div
         ref={workspaceRef}

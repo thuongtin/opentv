@@ -64,7 +64,7 @@ export function LoginNotice() {
           {url ? <CopyLink key={url} url={url} /> : (
             <Button size="sm" variant="secondary" data-testid="login-retry"
               onClick={() => pending && account?.loginId ? void cancel(true) : void retry()}>
-              {pending ? t.restart : t.retry}
+              {pending ? t.restart : notice === 'timeout' ? t.renew : t.retry}
             </Button>
           )}
         </div>

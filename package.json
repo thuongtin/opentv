@@ -36,12 +36,14 @@
     "local-first"
   ],
   "private": true,
+  "files": ["cli", "mcp", "server", "shared", "scripts", "web/dist", "examples", "dist/skills", "dist/community-skills.json", "NOTICE"],
   "type": "module",
   "engines": {
     "node": ">=22.19.0",
     "npm": ">=11.10.0"
   },
   "scripts": {
+    "prepack": "node --experimental-strip-types scripts/skill-distribution.ts && npm pack --ignore-scripts --dry-run --json | node --experimental-strip-types scripts/skill-distribution.ts --check-npm",
     "postinstall": "node --experimental-strip-types -e \"if (!process.env.CI && process.env.OPENTV_SKIP_YTDLP_DOWNLOAD !== '1') import('./server/remake/resolver.ts').then(m => m.resolver.ensure()).catch(() => console.warn('OpenTV will retry video link setup on first use.'))\"",
     "dev": "concurrently -n server,web -c cyan,magenta \"node --experimental-strip-types server/index.ts --dev\" \"vite --config web/vite.config.ts\"",
     "dev:server": "node --experimental-strip-types server/index.ts --dev",
@@ -76,7 +78,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
-    "@hono/node-server": "^2.1.12",
+    "@hono/node-server": "^2.1.13",
     "@lexical/react": "^0.54.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opendesignai/contracts": "0.1.0-alpha.4",
@@ -99,7 +101,7 @@
     "react-router": "^7.18.7",
     "smol-toml": "^1.9.1",
     "three": "^0.187.0",
-    "tldts": "7.6.8",
+    "tldts": "7.6.9",
     "toml-eslint-parser": "^1.0.3",
     "undici": "8.14.1",
     "yaml": "^2.9.1",

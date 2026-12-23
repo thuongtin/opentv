@@ -103,10 +103,31 @@ for (const locale of ['zh-CN', 'en-US'] as const) test('image mask upload, previ
   await reloadSavedCanvas(page);
   await page.setViewport({ width: 940, height: 780 });
   await page.waitForSelector(selector);
-  await page.$eval(selector, el => (el as HTMLElement).click());
+  const run = '[data-testid="dock-run-btn"]';
+  await page.$eval(selector, (el, run) => {
+    // Arm before selection so a CDP round trip cannot outlast the orb's throttled placement.
+    const mount = new MutationObserver(() => {
+      const button = document.querySelector(run + ':enabled');
+      if (!button) return;
+      mount.disconnect();
+      const layout = new ResizeObserver(() => {
+        layout.disconnect();
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        document.body.dataset.firstRunHit = String(button.contains(hit));
+      });
+      layout.observe(button);
+    });
+    mount.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    // Let the canvas commit the resized stage bounds before it anchors the new dock.
+    requestAnimationFrame(() => requestAnimationFrame(() => (el as HTMLElement).click()));
+  }, run);
   await page.waitForSelector(preview);
   assert.ok(await page.$eval(row, el => el.scrollWidth <= el.clientWidth + 1));
-  await page.click('[data-testid="dock-run-btn"]');
+  await page.waitForSelector(run + ':enabled', { visible: true });
+  await page.waitForSelector('body[data-first-run-hit]');
+  assert.equal(await page.evaluate(() => document.body.dataset.firstRunHit), 'true', 'Generate must receive the click at its center');
+  await page.click(run);
   await page.waitForSelector('[data-testid="app-confirmation"]');
   if (screenshots) await page.screenshot({ path: path.join(screenshots, locale + '-confirm.png') });
   const disclosure = await answerAppConfirmation(page, 'cancel');

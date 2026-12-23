@@ -72,6 +72,14 @@ For Electron desktop packaging and development, see [desktop/README.md](desktop/
   - Keep `web/src/i18n/en.ts` and `web/src/i18n/zh.ts` in sync.
 - **Analytics / tracking changes**: Read [AGENTS.md](AGENTS.md) and [docs/TRACKING.md](docs/TRACKING.md) first, and update `tests/tracert-tracking.test.ts` in the same PR.
 
+### Adding example media
+
+You may commit media directly to Git only under `examples/` and only up to **1 MiB (1,048,576 bytes) per file**.
+Document each file's source and license, for instance in the example's README.
+Before staging the file, add an exact path entry such as `examples/demo/clip.mp4 -filter binary` below the LFS rules in [`.gitattributes`](.gitattributes).
+
+Use Git LFS for all other new media, including larger files and files outside `examples/`. Run `npm run storage:check` after staging your changes.
+
 ---
 
 ## Repository Guardrails (CI Gates)
@@ -80,7 +88,7 @@ CI enforces several strict rules on every PR — checking them locally avoids su
 
 1. **Node strip-types compatibility (`erasableSyntaxOnly`)**: `shared/`, `server/`, `mcp/`, and `tests/` execute directly under Node `--experimental-strip-types`. Do **not** use TypeScript `enum`, `namespace`, or constructor parameter properties (`constructor(private x: number)`).
 2. **Storage & symlink limits (`npm run storage:check`)**:
-   - Ordinary Git blobs must be **`<= 1 MiB`** across the entire PR commit history (even if deleted in a later commit). Use Git LFS or R2 for larger media/bundles.
+   - Ordinary Git blobs must be **`<= 1 MiB`** across the entire PR commit history (even if deleted in a later commit). Use Git LFS for larger media and Git LFS or R2 for larger bundles.
    - Never commit `node_modules` directories/symlinks or symlinks pointing to host-specific absolute paths.
 3. **Secret scanning (`gitleaks`)**: CI scans both the working tree and every commit in the PR range. Never commit API keys, tokens, credentials, real user emails, or private local file paths.
 4. **Media & license hygiene**: Only commit assets and dependencies with clear redistribution rights compatible with Apache-2.0.

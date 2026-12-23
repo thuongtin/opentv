@@ -10,6 +10,7 @@ import {
 } from '../server/providers/opendesign.ts';
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+import { LOGIN_TIMEOUT_MS } from '../shared/account-login.ts';
 import { refreshJoinedLogin } from '../server/providers/login-refresh.ts';
 
 const skip = process.platform === 'win32';
@@ -126,6 +127,32 @@ async function setup(t: TestContext, initial: 'runtime' | 'control' | 'none' = '
       assert.equal(response.status, 200);
     },
   };
+}
+
+for (const firstRead of ['status', 'login']) {
+  test(`OPEND-7633: wall-clock expiry before the timer fires, first read via ${firstRead}`, { skip }, async t => {
+    await setup(t, 'none');
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const results: string[] = [];
+    const first = await startLogin({ onFinish: record => results.push(record.outcome) });
+    assert.ok(first.authUrl);
+    now += LOGIN_TIMEOUT_MS - 1;
+    assert.equal((await startLogin()).loginId, first.loginId);
+    now++;
+    if (firstRead === 'status') {
+      const expired = await getAccountStatus();
+      assert.equal(expired.loginError, 'timeout');
+      assert.equal(expired.authUrl, undefined);
+      assert.equal(expired.loginPending, undefined);
+    }
+    const fresh = await startLogin();
+    assert.ok(fresh.authUrl);
+    assert.notEqual(fresh.loginId, first.loginId);
+    assert.notEqual(fresh.authUrl, first.authUrl);
+    assert.deepEqual(results, ['timeout']);
+    await cancelPendingLogin(fresh.loginId);
+  });
 }
 
 // Hold only the login child's first refresh. Studio and MCP can still poll normally.

@@ -1,7 +1,6 @@
-import { forkDefaultNames } from '../../shared/fork-defaults.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { FailedVideoOrderReplayError } from '../providers/errors.ts';
+import { settleVideoOrder } from './video-order.ts';
 import { FileCache } from '../file-cache.ts';
 import { pipeline } from 'node:stream/promises';
 import { commitImportedAsset } from './import-cancellation.ts';
@@ -264,10 +263,6 @@ export function sanitizeFilename(raw: string): string {
   return base || `asset-${Date.now()}`;
 }
 
-function defaultNodeLabel(nodeType: NodeType): string {
-  return forkDefaultNames.nodeLabels[nodeType];
-}
-
 interface LinkedProjectRecord {
   id: string;
   rootDir: string;
@@ -281,6 +276,7 @@ export interface CreateProjectInput {
   aspectRatio?: AspectRatio;
   tags?: string[];
   adaptationMeta?: ProjectAdaptationMeta;
+  locale?: string;
   initialCanvasName?: string;
   initialNodes?: CanvasNode[];
   initialEdges?: CanvasEdge[];
@@ -373,6 +369,7 @@ function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
 }
 
 export interface AddNodeInput {
+  locale?: string;
   id?: string;
   type: NodeType;
   position?: { x: number; y: number };
@@ -393,18 +390,7 @@ async function writeNewCanvas(file: string, canvas: CanvasDocument) {
   await writeJsonAtomic(file, canvas);
 }
 
-// Recovery identity and guarded execution state stay on the server.
-export function clientProject(project: ProjectMetadata) {
-  if (!project.videoOrders) return project;
-  return {
-    ...project,
-    videoOrders: project.videoOrders.map(({ id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy, take, compatible }) => ({
-      id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy,
-      take: { modelId: take?.modelId },
-      compatible: compatible && { providerId: compatible.providerId, protocol: compatible.protocol },
-    })),
-  };
-}
+export { clientProject } from './video-order.ts';
 
 export interface UserDataScope {
   accountId: string;
@@ -462,13 +448,20 @@ export class ProjectStore {
     }
   }
 
-  constructor(projectsRoot?: string, options: { hosted?: boolean } = {}) {
+  readonly imageBatches: boolean;
+  private readonly settingsLocale?: () => Promise<string | undefined>;
+  async creationNames(locale?: string) {
+    return (await import('./default-names.ts')).creationNames(locale, this.settingsLocale);
+  }
+
+  readonly mediaBatches: boolean;
+
+  constructor(projectsRoot?: string, options: { hosted?: boolean; settingsLocale?: () => Promise<string | undefined> } = {}, env: NodeJS.ProcessEnv = process.env) {
+    this.mediaBatches = env.OPENTV_MEDIA_BATCHES === '1';
+    this.imageBatches = this.mediaBatches;
+    this.settingsLocale = options.settingsLocale;
     this.hosted = options.hosted ?? false;
-    this.projectsRoot = path.resolve(
-      projectsRoot ??
-        process.env.OPENTV_PROJECTS_DIR ??
-        path.join(os.homedir(), 'OpenTVProjects'),
-    );
+    this.projectsRoot = path.resolve(projectsRoot ?? env.OPENTV_PROJECTS_DIR ?? path.join(os.homedir(), 'OpenTVProjects'));
   }
 
   // The server and standalone MCP share files but have independent queues.
@@ -680,7 +673,8 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
     const canvasId = 'canvas-1';
-    const canvasName = input.initialCanvasName?.trim() || forkDefaultNames.canvas(1);
+    const names = await this.creationNames(input.locale);
+    const canvasName = input.initialCanvasName?.trim() || names.canvasName();
     const canvasFile = `canvases/${canvasId}.canvas.json`;
 
     const canvas: CanvasDocument = attachCanvasRevision({
@@ -698,7 +692,7 @@ export class ProjectStore {
     const project: ProjectMetadata = {
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id,
-      name: input.name.trim() || forkDefaultNames.project,
+      name: input.name.trim() || names.project,
       description: input.description,
       kind: input.kind ?? 'short-drama',
       rootDir,
@@ -770,18 +764,9 @@ export class ProjectStore {
     return this.withProjectLock(projectId, async () => {
       const project = await this.getProject(projectId);
       if (order) {
-        const orders = (project.videoOrders ??= []);
-        const index = orders.findIndex(o => o.taskId === order.taskId && o.accountHash === order.accountHash
-          && o.workspaceId === order.workspaceId);
-        const previous = orders[index];
-        if (previous && previous.id !== order.id) {
-          const Conflict = previous.compatible && previous.status === 'failed' ? FailedVideoOrderReplayError : Error;
-          throw new Conflict('Video order already recorded / 视频订单已记录');
-        }
-        if (previous?.status === 'saved' || previous?.status === 'failed' || (previous?.status === 'succeeded' && order.status === 'pending')) return project;
-        if (previous?.status === 'succeeded' || order.status !== 'succeeded') deltaUsd = 0;
-        if (previous) orders[index] = { ...order, supersededBy: order.supersededBy ?? previous.supersededBy };
-        else orders.push(order);
+        const cost = settleVideoOrder(project, order, deltaUsd, 'Video order already recorded / 视频订单已记录');
+        if (cost === undefined) return project;
+        deltaUsd = cost;
       }
       project.totalCostUsd = Number(((project.totalCostUsd ?? 0) + deltaUsd).toFixed(6));
       project.updatedAt = new Date().toISOString();
@@ -791,12 +776,20 @@ export class ProjectStore {
     });
   }
 
+  // Hold the project lock only while opening guards, never during a provider wait.
+  async claimVideoNodes(projectId: string, claim: (project: ProjectMetadata) => void) {
+    await this.withProjectLock(projectId, async () => claim(await this.getProject(projectId)));
+  }
+
   async deleteProject(
     projectId: string,
     opts: { deleteFiles?: boolean } = {},
   ): Promise<void> {
     await this.withProjectLock(projectId, async () => {
       const project = await this.getProject(projectId);
+      if ((!project.linkedExternal || opts.deleteFiles) && existsSync(path.join(project.rootDir, '.opentv', 'video-locks'))) {
+        (await import('../workflows/video-reservation.ts')).removeIdleVideoGuards(project.rootDir);
+      }
       await this.updateLinkedRecords(project.id);
       if (!project.linkedExternal || opts.deleteFiles) {
         // Make the project unresolvable before recursive removal reaches the
@@ -809,11 +802,7 @@ export class ProjectStore {
 
   async linkFolder(
     absPath: string,
-    opts: {
-      name?: string;
-      kind?: ProjectMetadata['kind'];
-      aspectRatio?: AspectRatio;
-    } = {},
+    opts: { locale?: string; name?: string; kind?: ProjectMetadata['kind']; aspectRatio?: AspectRatio } = {},
   ): Promise<{ project: ProjectMetadata; canvas: CanvasDocument }> {
     // A local folder has no trusted project ID to authorize before opening it.
     if (this.readAccess.getStore()) throw new Error('Project not found');
@@ -832,8 +821,9 @@ export class ProjectStore {
 
   private async linkFolderUnlocked(
     resolvedDir: string,
-    opts: { name?: string; kind?: ProjectMetadata['kind']; aspectRatio?: AspectRatio },
+    opts: { locale?: string; name?: string; kind?: ProjectMetadata['kind']; aspectRatio?: AspectRatio },
   ) {
+    const names = await this.creationNames(opts.locale);
     await this.readAssetIndex(resolvedDir);
     const metaPath = path.join(resolvedDir, 'project.json');
     const now = new Date().toISOString();
@@ -854,7 +844,7 @@ export class ProjectStore {
           schemaVersion: PROJECT_SCHEMA_VERSION,
           id: canvasId,
           projectId: project.id,
-          name: forkDefaultNames.canvas(1),
+          name: names.canvasName(),
           nodes: [],
           edges: [],
           viewport: { x: 0, y: 0, zoom: 1 },
@@ -910,7 +900,7 @@ export class ProjectStore {
         schemaVersion: PROJECT_SCHEMA_VERSION,
         id: canvasId,
         projectId: id,
-        name: forkDefaultNames.canvas(1),
+        name: names.canvasName(),
         nodes: [],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -930,7 +920,7 @@ export class ProjectStore {
         canvases: [
           {
             id: canvasId,
-            name: forkDefaultNames.canvas(1),
+            name: names.canvasName(),
             file: canvasFile,
             order: 0,
             nodeCount: 0,
@@ -999,7 +989,7 @@ export class ProjectStore {
     projectId: string,
     input: {
       id?: string;
-      name?: string;
+      name?: string; locale?: string;
       nodes?: CanvasNode[];
       edges?: CanvasEdge[];
       viewport?: CanvasViewport;
@@ -1022,11 +1012,7 @@ export class ProjectStore {
         ? sanitizeId(input.id)
         : `canvas-${nextOrder + 1}-${randomUUID().slice(0, 4)}`;
       const existingNames = new Set(project.canvases.map((c) => c.name));
-      let nextNum = nextOrder + 1;
-      while (existingNames.has(forkDefaultNames.canvas(nextNum))) {
-        nextNum += 1;
-      }
-      const name = input.name?.trim() || forkDefaultNames.canvas(nextNum);
+      const name = input.name?.trim() || (await this.creationNames(input.locale)).canvasName(nextOrder + 1, existingNames);
       const file = `canvases/${id}.canvas.json`;
       const now = new Date().toISOString();
 
@@ -1240,11 +1226,11 @@ export class ProjectStore {
   async duplicateCanvas(
     projectId: string,
     canvasId: string,
-    newName?: string,
+    newName?: string, locale?: string,
   ): Promise<CanvasDocument> {
     const source = await this.getCanvas(projectId, canvasId);
     return this.createCanvas(projectId, {
-      name: newName?.trim() || `${source.name}${forkDefaultNames.copySuffix}`,
+      name: newName?.trim() || `${source.name} ${(await this.creationNames(locale)).copy}`,
       nodes: structuredClone(source.nodes),
       edges: structuredClone(source.edges),
       viewport: source.viewport ? { ...source.viewport } : undefined,
@@ -1282,7 +1268,7 @@ export class ProjectStore {
         ...(input.width ? { width: input.width } : {}),
         ...(input.height ? { height: input.height } : {}),
         data: {
-          label: input.data?.label ?? defaultNodeLabel(input.type),
+          label: input.data?.label ?? (await this.creationNames(input.locale)).nodes[input.type],
           nodeType: input.type,
           status: 'idle',
           ...input.data,

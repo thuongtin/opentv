@@ -11,7 +11,7 @@ import RiVolumeUpLine from 'open-design-ui/icons/volume-up-line';
 import { Button } from 'open-design-ui/button';
 import { Slider } from 'open-design-ui/slider';
 import { normalizeVideoMode } from '@shared/node-validation';
-import { outstandingVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
+import { isVideoEditOrder, outstandingVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
 import type { CanvasNodeData } from '@shared/types';
 import { useMediaScrubber } from '@/components/common/useMediaScrubber';
 import { GenerationModeIcon } from '../GenerationModeIcon';
@@ -114,7 +114,7 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const isZh = locale === 'zh-CN';
 
   const order = useAppStore(s => s.getActiveProject()?.videoOrders?.findLast(o =>
-    o.canvasId === s.activeCanvasId && o.nodeId === id && o.waitTimedOut &&
+    o.canvasId === s.activeCanvasId && o.nodeId === id && (o.waitTimedOut || isVideoEditOrder(o)) &&
     (o.status === 'pending' || o.status === 'succeeded')));
   // An unconfirmed order for other settings: nothing was submitted for the current ones.
   const switchedOrder = useAppStore(s => {
@@ -130,6 +130,7 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const runNode = useAppStore(s => s.runNode);
   const [checking, setChecking] = useState(false);
   const copy = videoOrders[locale];
+  const editOrder = isVideoEditOrder(switchedOrder);
   const take = activeVisualTake(nodeData);
   const output = nodeData.outputAssets?.[0];
   const { url: videoUrl, retryPreview } = useMediaPreviewUrl(activeProjectId, id, nodeData);
@@ -267,7 +268,7 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       {switchedOrder && nodeData.status !== 'running' && nodeData.status !== 'queued' ? (
         <div role="status" className="nodrag" data-testid="video-order-switched"
           style={{ padding: 'var(--od-space-12)', overflowWrap: 'anywhere', fontSize: 'var(--od-text-sm)' }}>
-          <div>{copy.switchedPending(switchedOrder.taskId)}</div>
+          <div>{(editOrder ? copy.switchedEdit : copy.switchedPending)(switchedOrder.taskId)}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--od-space-8)', marginTop: 'var(--od-space-8)' }}>
             <Button type="button" size="sm" variant="secondary" disabled={checking}
               data-testid="check-original-video-order"
@@ -285,7 +286,7 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 setChecking(true);
                 try { await runNode(id, undefined, switchedOrder.id); } finally { setChecking(false); }
               }}>
-              {copy.confirmNewOnce}
+              {editOrder ? copy.newEdit : copy.confirmNewOnce}
             </Button>
           </div>
         </div>

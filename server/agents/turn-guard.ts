@@ -1,3 +1,4 @@
+import { transientExecutionKeys } from '../workflows/node-status.ts';
 import { actionBlockMessage, type ActionBlockReason } from '../../shared/agent-action.ts';
 import { randomUUID } from 'node:crypto';
 import type { AgentCanvasReceipt, CanvasDocument, AgentExecutionMode, AgentExplicitSettings, AgentSession, WorkflowJob } from '../../shared/types.ts';
@@ -6,17 +7,6 @@ import { CanvasRevisionConflictError, computeCanvasRevision, type ProjectStore }
 import type { RequestTrackingContext } from '../tracking.ts';
 import type { RunNodeOptions } from '../workflows/executor.ts';
 import { TurnProgress } from './turn-progress.ts';
-
-const TRANSIENT_EXECUTION_DATA_KEYS = new Set([
-  'status',
-  'lastJobId',
-  'lastDurationMs',
-  'errorMessage',
-  'errorCode',
-  'stale',
-  'staleReason',
-  'staleSince',
-]);
 
 export function computeStructuralCanvasRevision(
   canvas: Pick<CanvasDocument, 'id' | 'projectId' | 'name' | 'nodes' | 'edges' | 'consistencyLock'>,
@@ -30,7 +20,7 @@ export function computeStructuralCanvasRevision(
     nodes: canvas.nodes.map((node) => {
       const cleanedData: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(node.data ?? {})) {
-        if (!TRANSIENT_EXECUTION_DATA_KEYS.has(k)) cleanedData[k] = v;
+        if (!transientExecutionKeys.has(k)) cleanedData[k] = v;
       }
       return { ...node, data: cleanedData as CanvasDocument['nodes'][number]['data'] };
     }),
@@ -90,6 +80,7 @@ export class TurnGuard {
   readonly taskId = randomUUID();
   readonly progress: TurnProgress;
   trackingContext?: RequestTrackingContext;
+  locale?: string;
   chatId?: string;
   turnId?: string;
   private writing?: { kind: 'stage' | 'tool'; done: PromiseWithResolvers<void> };

@@ -7,12 +7,12 @@ import { test } from 'node:test';
 import { membershipConfig } from '../shared/tv-membership.ts';
 import config from './fixtures/tv-membership.json' with { type: 'json' };
 import { createServer } from '../server/index.ts';
+import { resolveChromeBinary } from './helpers/browser.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
 
 test('Membership compares effective unit prices separately from regular output and wallet top-ups', async t => {
-  const executablePath = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(file => file && existsSync(file));
+  const executablePath = resolveChromeBinary();
   const webDistDir = path.resolve(import.meta.dirname, '../web/dist');
   if (!executablePath || !existsSync(path.join(webDistDir, 'index.html'))) {
     return t.skip('Requires Chrome and npm run build');
@@ -340,8 +340,7 @@ test('Membership compares effective unit prices separately from regular output a
 });
 
 test('Membership tabs cooperate with direct top-up resume, wallet errors, and sidebar login', async t => {
-  const executablePath = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(file => file && existsSync(file));
+  const executablePath = resolveChromeBinary();
   const webDistDir = path.resolve(import.meta.dirname, '../web/dist');
   if (!executablePath || !existsSync(path.join(webDistDir, 'index.html'))) {
     return t.skip('Requires Chrome and npm run build');

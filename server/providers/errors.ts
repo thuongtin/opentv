@@ -44,7 +44,9 @@ export class VideoPendingError extends Error {
   readonly nodeId?: string;
 
   constructor(taskId: string, timedOut: boolean | 'needs_reconciliation', changed?: { orderId: string; nodeId: string }) {
-    super(changed
+    super(changed && !taskId
+      ? 'No task ID received. Check the original workspace orders before confirming a new order. Another charge may apply.'
+      : changed
       ? `Current model not submitted. Checking original task ${taskId}, which is still unconfirmed. ` +
         'Check it again, or confirm one new order on the video node. Another charge may apply.'
       : timedOut === 'needs_reconciliation'
@@ -68,4 +70,10 @@ export class VideoPendingError extends Error {
 // nodes are skipped, and the released slot goes to the other shots.
 export function pendingVideoStopsQueue(error: unknown, isAdaptation: boolean | undefined): boolean {
   return error instanceof VideoPendingError && (Boolean(isAdaptation) || error.timedOut !== 'needs_reconciliation');
+}
+
+export class MediaNodeBusyError extends Error {
+  constructor(cause?: unknown) {
+    super('Media node busy. Check the current run before retrying.', { cause });
+  }
 }

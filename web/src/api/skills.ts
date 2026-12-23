@@ -86,7 +86,7 @@ export async function installSkillToHost(
   id: string,
   host = 'agents',
   force = false,
-): Promise<{ ok: true; host: string; skillsDirectory: string; installedSkills: string[] }> {
+): Promise<{ ok: true; host: string; skillsDirectory: string; backupDirectory?: string; installedSkills: string[] }> {
   return apiRequest(`/skills/${encodeURIComponent(id)}/install`, {
     method: 'POST',
     body: JSON.stringify({ host, force }),
@@ -123,4 +123,8 @@ export async function deleteSkill(id: string): Promise<void> {
   await apiRequest(`/skills/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+export function skillImageUrl(id: string, file: string) {
+  return apiUrl(`/skills/${encodeURIComponent(id)}/asset?path=${encodeURIComponent(file)}`);
 }

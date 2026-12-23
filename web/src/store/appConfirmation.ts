@@ -1,13 +1,15 @@
 import type { StoreApi } from 'zustand';
 import { agentDraftScope, type AppState } from './useAppStore';
 
+type ConfirmationLabels = { title: string; confirmLabel: string; cancelLabel: string };
+
 export interface ConfirmationState {
-  confirmation?: { message: string; trigger: HTMLElement | null; finish: (confirmed: boolean) => void };
-  requestConfirmation: (message: string) => Promise<boolean>;
+  confirmation?: { message: string; labels?: ConfirmationLabels; trigger: HTMLElement | null; finish: (confirmed: boolean) => void };
+  requestConfirmation: (message: string, labels?: ConfirmationLabels) => Promise<boolean>;
 }
 
 export function createConfirmationRequest(getStore: () => StoreApi<AppState>, signal: AbortSignal) {
-  return (message: string): Promise<boolean> => {
+  return (message: string, labels?: ConfirmationLabels): Promise<boolean> => {
     const store = getStore();
     if (signal.aborted || store.getState().confirmation) return Promise.resolve(false);
     return new Promise(resolve => {
@@ -27,7 +29,7 @@ export function createConfirmationRequest(getStore: () => StoreApi<AppState>, si
       signal.addEventListener('abort', cancel, { once: true });
       const active = typeof document === 'undefined' ? null : document.activeElement;
       const trigger = typeof HTMLElement !== 'undefined' && active instanceof HTMLElement ? active : null;
-      store.setState({ confirmation: { message, trigger, finish } });
+      store.setState({ confirmation: { message, labels, trigger, finish } });
     });
   };
 }

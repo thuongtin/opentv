@@ -13,6 +13,7 @@ test('list and inspect agree on switched CLI models and legacy DSH settings', as
   const configPath = path.join(home, 'config.json');
   const original = process.env;
   process.env = {
+    TEMP: home, TMP: home, TMPDIR: home,
     HOME: home, USERPROFILE: home, OPENTV_HOME: home, PATH: home, OPENTV_CONFIG_PATH: configPath,
     OPENTV_TELEMETRY: '0', SystemRoot: original.SystemRoot, NODE_TEST_CONTEXT: original.NODE_TEST_CONTEXT,
   };
